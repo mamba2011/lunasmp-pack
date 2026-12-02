@@ -191,22 +191,22 @@ every 3 ticks:
 			kill {_fv}
 		teleport {_fp} to location(14.5, 65, -89.5, world "world", 180, 0)
 		set {_ms} to round(((unix timestamp of now) - {race::go}) * 1000)
-		add "%name of loop-value% — %raceFmt({_ms})%" to {race::order::*}
+		add "%{_fp}% — %raceFmt({_ms})%" to {race::order::*}
 		set {_place} to size of {race::order::*}
 		if {_place} is 1:
-			broadcast "{@PRE} &6&l1 МЕСТО! &e%name of loop-value% &fпроходит трассу за &e%raceFmt({_ms})% &fи забирает &e{@PRIZETEXT}&f!"
-			make console execute command "minecraft:give %name of loop-value% {@PRIZE}"
-			send title "&6&l1 МЕСТО" with subtitle "&e%raceFmt({_ms})%" to loop-value for 4 seconds
-			play sound "ui.toast.challenge_complete" to loop-value
+			broadcast "{@PRE} &6&l1 МЕСТО! &e%{_fp}% &fпроходит трассу за &e%raceFmt({_ms})% &fи забирает &e{@PRIZETEXT}&f!"
+			give 16 diamond to {_fp}
+			send title "&6&l1 МЕСТО" with subtitle "&e%raceFmt({_ms})%" to {_fp} for 4 seconds
+			play sound "ui.toast.challenge_complete" to {_fp}
 		else:
-			broadcast "{@PRE} &e%{_place}% место &f— %name of loop-value% (&e%raceFmt({_ms})%&f)"
+			broadcast "{@PRE} &e%{_place}% место &f— %{_fp}% (&e%raceFmt({_ms})%&f)"
 			if {_place} is 2:
-				make console execute command "minecraft:give %name of loop-value% {@PRIZE2}"
-				send "{@PRE} &fТвой приз за 2 место — &e8 алмазов&f!" to loop-value
+				give 8 diamond to {_fp}
+				send "{@PRE} &fТвой приз за 2 место — &e8 алмазов&f!" to {_fp}
 			if {_place} is 3:
-				make console execute command "minecraft:give %name of loop-value% {@PRIZE3}"
-				send "{@PRE} &fТвой приз за 3 место — &e4 алмаза&f!" to loop-value
-			send title "&e%{_place}% место" with subtitle "&f%raceFmt({_ms})%" to loop-value for 3 seconds
+				give 4 diamond to {_fp}
+				send "{@PRE} &fТвой приз за 3 место — &e4 алмаза&f!" to {_fp}
+			send title "&e%{_place}% место" with subtitle "&f%raceFmt({_ms})%" to {_fp} for 3 seconds
 
 # во время гонки из лодки выйти нельзя (Shift не работает); выйти — /гонка выйти
 on vehicle exit:
@@ -263,7 +263,7 @@ command /гонка [<text>]:
 				stop
 			set {race::p::%uuid of player%} to player
 			send "{@PRE} &aТы записан на гонку! &fСтарт через &e%{race::t}% с&f — тебя перенесёт на старт." to player
-			broadcast "{@PRE} &e%name of player% &fзаписался на гонку. Участников: &e%raceCount()%"
+			broadcast "{@PRE} &e%player% &fзаписался на гонку. Участников: &e%raceCount()%"
 			stop
 		if {race::state} is "prep" or "race":
 			send "{@PRE} &fГонка уже идёт — следующая примерно через 2 часа." to player
