@@ -129,6 +129,7 @@ every 1 second:
 				teleport loop-value to {_loc}
 				spawn an oak boat at {_loc}
 				set {_b} to last spawned entity
+				add "lunarace" to scoreboard tags of {_b}
 				make loop-value ride {_b}
 				add 1 to {_i}
 				send title "&b&lГОНКА" with subtitle "&fСтарт через {@PREP} с — не вылезай из лодки!" to loop-value for 4 seconds
@@ -224,6 +225,7 @@ on vehicle exit:
 	set {_loc} to location of {_p}
 	spawn an oak boat at {_loc}
 	set {_b} to last spawned entity
+	add "lunarace" to scoreboard tags of {_b}
 	make {_p} ride {_b}
 	send action bar "&bНовая лодка — гони дальше!" to {_p}
 
@@ -282,3 +284,9 @@ command /гонка [<text>]:
 		set {_min} to ceil({_left} / 60)
 		send "{@PRE} &fСледующая гонка примерно через &e%{_min}% мин&f. Её объявят в чате — запишись командой &e/гонка&f." to player
 		send "{@PRE} &7Заезд: весь спуск со спиралью до зала с клетчатым потолком. Нужно минимум {@MIN} участника. Призы: 1 место — 16 алмазов, 2 — 8, 3 — 4." to player
+
+# гоночные лодки нельзя сломать в предмет (защита от дюпа)
+on vehicle destroy:
+	scoreboard tags of event-entity contain "lunarace"
+	cancel event
+	kill event-entity
