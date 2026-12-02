@@ -208,26 +208,14 @@ every 3 ticks:
 				send "{@PRE} &fТвой приз за 3 место — &e4 алмаза&f!" to loop-value
 			send title "&e%{_place}% место" with subtitle "&f%raceFmt({_ms})%" to loop-value for 3 seconds
 
-# вылез из лодки во время гонки — новая лодка появляется сама и сажает обратно
+# во время гонки из лодки выйти нельзя (Shift не работает); выйти — /гонка выйти
 on vehicle exit:
 	event-entity is a player
 	{race::state} is "prep" or "race"
 	{race::p::%uuid of event-entity%} is set
 	{race::done::%uuid of event-entity%} is not set
-	set {_p} to event-entity
-	set {_old} to vehicle of event-entity
-	wait 4 ticks
-	if {_old} is set:
-		kill {_old}
-	{_p} is online
-	{race::state} is "prep" or "race"
-	{_p} is not riding
-	set {_loc} to location of {_p}
-	spawn an oak boat at {_loc}
-	set {_b} to last spawned entity
-	add "lunarace" to scoreboard tags of {_b}
-	make {_p} ride {_b}
-	send action bar "&bНовая лодка — гони дальше!" to {_p}
+	cancel event
+	send action bar "&eИз лодки выйти нельзя — выйти из гонки: /гонка выйти" to event-entity
 
 on quit:
 	{race::p::%uuid of player%} is set
