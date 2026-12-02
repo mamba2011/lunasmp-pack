@@ -1,4 +1,4 @@
-# Гонки на лодках по Лунной трассе (заезд = спуск до первой клетчатой линии)
+# Гонки на лодках по Лунной трассе (заезд = спуск до зала с клетчатым потолком)
 # Каждые 2 часа объявляется гонка, 3 минуты на запись через /гонка, минимум 3 участника.
 # Админ: /гонка start · /гонка stop
 options:
@@ -28,6 +28,19 @@ function raceInTrack(l: location) :: boolean:
 	y-coordinate of {_l} <= 54
 	return true
 
+function raceClearBoats():
+	make console execute command "minecraft:kill @e[type=minecraft:oak_boat,x=-81,y=-60,z=-176,dx=180,dy=131,dz=171]"
+
+function raceInFinish(l: location) :: boolean:
+	"%world of {_l}%" is "world"
+	x-coordinate of {_l} >= -2
+	x-coordinate of {_l} <= 17
+	z-coordinate of {_l} >= -81
+	z-coordinate of {_l} <= -69
+	y-coordinate of {_l} >= -13
+	y-coordinate of {_l} <= -2
+	return true
+
 function raceNear(p: player, x: number, y: number, z: number, r: number, ylo: number, yhi: number) :: boolean:
 	set {_l} to location of {_p}
 	"%world of {_l}%" is "world"
@@ -49,7 +62,7 @@ function raceOpen(secs: number):
 	delete {race::done::*}
 	set {race::t} to {_secs}
 	broadcast " "
-	broadcast "{@PRE} &fСкоро &bГонка на лодках&f по Лунной трассе! Заезд — весь спуск со спиралью, до входа в ледяные этажи."
+	broadcast "{@PRE} &fСкоро &bГонка на лодках&f по Лунной трассе! Заезд — весь спуск со спиралью до зала с клетчатым потолком."
 	broadcast "{@PRE} &fПиши &e/гонка&f, чтобы участвовать. Запись открыта &e%{_secs}% с&f. Призы: &e1 место — 16 алмазов, 2 — 8, 3 — 4&f."
 	broadcast "{@PRE} &7Гонка состоится, если запишутся минимум {@MIN} игрока."
 	broadcast " "
@@ -73,9 +86,11 @@ function raceEnd(reason: text):
 	delete {race::order::*}
 	set {race::next} to (unix timestamp of now) + 7200
 	make console execute command "minecraft:fill 41 48 -109 41 55 -96 minecraft:air replace minecraft:barrier"
+	raceClearBoats()
 
 on load:
 	set {race::state} to "idle"
+	raceClearBoats()
 	delete {race::p::*}
 	delete {race::done::*}
 	delete {race::order::*}
@@ -105,9 +120,12 @@ every 1 second:
 			loop {race::p::*}:
 				loop-value is online
 				make loop-value dismount
-				set {_x} to 38.5 - 3 * floor({_i} / 5)
-				set {_z} to -106.5 + 2 * mod({_i}, 5)
-				set {_loc} to location({_x}, 49.2, {_z}, world "world", -90, 0)
+				set {_k} to mod({_i}, 9)
+				set {_x} to 39.5 - 1.5 * floor({_k} / 3)
+				set {_z} to -104.5 + 2 * mod({_k}, 3)
+				if {_i} >= 9:
+					add 1 to {_z}
+				set {_loc} to location({_x}, 49.1, {_z}, world "world", -90, 0)
 				teleport loop-value to {_loc}
 				spawn an oak boat at {_loc}
 				set {_b} to last spawned entity
@@ -157,17 +175,20 @@ every 1 second:
 			teleport loop-player to location(14.5, 65, -89.5, world "world", 180, 0)
 			send "{@PRE} &fСейчас на трассе идёт гонка — подожди пару минут." to loop-player
 
-# финиш = конец спуска: гонщик спустился ниже первой части трассы (y < -17), дальше начинаются ледяные этажи
+# финиш = зал с клетчатым потолком в конце спуска (x -2..17, y -13..-2, z -81..-69)
 every 3 ticks:
 	{race::state} is "race"
 	loop {race::p::*}:
 		loop-value is online
 		{race::done::%loop-index%} is not set
-		loop-value is riding
-		"%type of vehicle of loop-value%" contains "boat" or "raft"
-		raceInTrack(location of loop-value) is true
-		y-coordinate of loop-value < -17
+		raceInFinish(location of loop-value) is true
 		set {race::done::%loop-index%} to true
+		set {_fp} to loop-value
+		if {_fp} is riding:
+			set {_fv} to vehicle of {_fp}
+			make {_fp} dismount
+			kill {_fv}
+		teleport {_fp} to location(14.5, 65, -89.5, world "world", 180, 0)
 		set {_ms} to round(((unix timestamp of now) - {race::go}) * 1000)
 		add "%name of loop-value% — %raceFmt({_ms})%" to {race::order::*}
 		set {_place} to size of {race::order::*}
@@ -193,7 +214,10 @@ on vehicle exit:
 	{race::p::%uuid of event-entity%} is set
 	{race::done::%uuid of event-entity%} is not set
 	set {_p} to event-entity
+	set {_old} to vehicle of event-entity
 	wait 4 ticks
+	if {_old} is set:
+		kill {_old}
 	{_p} is online
 	{race::state} is "prep" or "race"
 	{_p} is not riding
@@ -236,6 +260,11 @@ command /гонка [<text>]:
 			if {race::p::%uuid of player%} is set:
 				delete {race::p::%uuid of player%}
 				set {race::done::%uuid of player%} to true
+				if player is riding:
+					set {_v} to vehicle of player
+					make player dismount
+					kill {_v}
+				teleport player to location(14.5, 65, -89.5, world "world", 180, 0)
 				send "{@PRE} &fТы вышел из гонки." to player
 			stop
 		if {race::state} is "reg":
@@ -252,4 +281,4 @@ command /гонка [<text>]:
 		set {_left} to {race::next} - (unix timestamp of now)
 		set {_min} to ceil({_left} / 60)
 		send "{@PRE} &fСледующая гонка примерно через &e%{_min}% мин&f. Её объявят в чате — запишись командой &e/гонка&f." to player
-		send "{@PRE} &7Заезд: весь спуск со спиралью, до входа в ледяные этажи. Нужно минимум {@MIN} участника. Призы: 1 место — 16 алмазов, 2 — 8, 3 — 4." to player
+		send "{@PRE} &7Заезд: весь спуск со спиралью до зала с клетчатым потолком. Нужно минимум {@MIN} участника. Призы: 1 место — 16 алмазов, 2 — 8, 3 — 4." to player
