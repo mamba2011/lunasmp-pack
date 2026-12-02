@@ -1,0 +1,255 @@
+# Гонки на лодках по Лунной трассе (заезд = спуск до первой клетчатой линии)
+# Каждые 2 часа объявляется гонка, 3 минуты на запись через /гонка, минимум 3 участника.
+# Админ: /гонка start · /гонка stop
+options:
+	PRE: &b&l🏁 Гонка &8»&r
+	MIN: 3
+	REG: 180
+	PREP: 20
+	MAXT: 360
+	PRIZE: minecraft:diamond 16
+	PRIZETEXT: 16 алмазов
+	PRIZE2: minecraft:diamond 8
+	PRIZE3: minecraft:diamond 4
+
+function raceFmt(ms: number) :: text:
+	set {_m} to floor({_ms} / 60000)
+	set {_s} to ({_ms} - {_m} * 60000) / 1000
+	if {_m} > 0:
+		return "%{_m}% мин %{_s}% с"
+	return "%{_s}% с"
+
+function raceInTrack(l: location) :: boolean:
+	"%world of {_l}%" is "world"
+	x-coordinate of {_l} >= -81
+	x-coordinate of {_l} <= 98
+	z-coordinate of {_l} >= -174
+	z-coordinate of {_l} <= -6
+	y-coordinate of {_l} <= 54
+	return true
+
+function raceNear(p: player, x: number, y: number, z: number, r: number, ylo: number, yhi: number) :: boolean:
+	set {_l} to location of {_p}
+	"%world of {_l}%" is "world"
+	y-coordinate of {_l} >= {_ylo}
+	y-coordinate of {_l} <= {_yhi}
+	set {_dx} to x-coordinate of {_l} - {_x}
+	set {_dz} to z-coordinate of {_l} - {_z}
+	if {_dx}*{_dx} + {_dz}*{_dz} <= {_r}*{_r}:
+		return true
+	return false
+
+function raceCount() :: number:
+	return size of {race::p::*}
+
+function raceOpen(secs: number):
+	{race::state} is "idle"
+	set {race::state} to "reg"
+	delete {race::p::*}
+	delete {race::done::*}
+	set {race::t} to {_secs}
+	broadcast " "
+	broadcast "{@PRE} &fСкоро &bГонка на лодках&f по Лунной трассе! Заезд — весь спуск со спиралью, до входа в ледяные этажи."
+	broadcast "{@PRE} &fПиши &e/гонка&f, чтобы участвовать. Запись открыта &e%{_secs}% с&f. Призы: &e1 место — 16 алмазов, 2 — 8, 3 — 4&f."
+	broadcast "{@PRE} &7Гонка состоится, если запишутся минимум {@MIN} игрока."
+	broadcast " "
+	play sound "block.note_block.bell" to all players
+
+function raceEnd(reason: text):
+	{race::state} is not "idle"
+	if {_reason} is not "":
+		broadcast "{@PRE} %{_reason}%"
+	if {race::state} is "race":
+		broadcast "{@PRE} &fИтоги гонки:"
+		set {_n} to 0
+		loop {race::order::*}:
+			add 1 to {_n}
+			broadcast "  &e%{_n}%. &f%loop-value%"
+		if {_n} is 0:
+			broadcast "  &7никто не доехал"
+	set {race::state} to "idle"
+	delete {race::p::*}
+	delete {race::done::*}
+	delete {race::order::*}
+	set {race::next} to (unix timestamp of now) + 7200
+	make console execute command "minecraft:fill 41 48 -109 41 55 -96 minecraft:air replace minecraft:barrier"
+
+on load:
+	set {race::state} to "idle"
+	delete {race::p::*}
+	delete {race::done::*}
+	delete {race::order::*}
+	set {race::next} to (unix timestamp of now) + 7200
+
+every 120 minutes:
+	set {race::next} to (unix timestamp of now) + 7200
+	{race::state} is "idle"
+	number of all players >= {@MIN}
+	raceOpen({@REG})
+
+every 1 second:
+	if {race::state} is "reg":
+		remove 1 from {race::t}
+		if {race::t} is 120 or 60 or 30 or 10:
+			broadcast "{@PRE} &fДо конца записи осталось &e%{race::t}% с&f. Записано: &e%raceCount()%&f. &7/гонка"
+		if {race::t} <= 0:
+			if raceCount() < {@MIN}:
+				set {race::state} to "cancel"
+				raceEnd("&cГонка отменена: записалось %raceCount()% из {@MIN} нужных.")
+				stop
+			set {race::state} to "prep"
+			set {race::t} to {@PREP}
+			# барьер перед стартовой линией
+			make console execute command "minecraft:fill 41 48 -109 41 55 -96 minecraft:barrier replace minecraft:air"
+			set {_i} to 0
+			loop {race::p::*}:
+				loop-value is online
+				make loop-value dismount
+				set {_x} to 38.5 - 3 * floor({_i} / 5)
+				set {_z} to -106.5 + 2 * mod({_i}, 5)
+				set {_loc} to location({_x}, 49.2, {_z}, world "world", -90, 0)
+				teleport loop-value to {_loc}
+				spawn an oak boat at {_loc}
+				set {_b} to last spawned entity
+				make loop-value ride {_b}
+				add 1 to {_i}
+				send title "&b&lГОНКА" with subtitle "&fСтарт через {@PREP} с — не вылезай из лодки!" to loop-value for 4 seconds
+			broadcast "{@PRE} &fУчастники (%raceCount()%) на старте! Гонка начнётся через {@PREP} с."
+	else if {race::state} is "prep":
+		remove 1 from {race::t}
+		loop {race::p::*}:
+			loop-value is online
+			# фальстарт: заехал на стартовую линию раньше времени
+			if loop-value is not riding:
+				send action bar "&eСядь обратно в лодку — старт скоро!" to loop-value
+			if {race::t} <= 5:
+				if {race::t} > 0:
+					send title "&e%{race::t}%" to loop-value for 1 second
+					play sound "block.note_block.hat" to loop-value
+		if {race::t} <= 0:
+			make console execute command "minecraft:fill 41 48 -109 41 55 -96 minecraft:air replace minecraft:barrier"
+			set {race::state} to "race"
+			set {race::go} to unix timestamp of now
+			set {race::t} to {@MAXT}
+			loop {race::p::*}:
+				loop-value is online
+				send title "&a&lСТАРТ!" to loop-value for 2 seconds
+				play sound "entity.firework_rocket.launch" to loop-value
+			broadcast "{@PRE} &aСтарт! &fУдачи гонщикам!"
+	else if {race::state} is "race":
+		remove 1 from {race::t}
+		if {race::t} <= 0:
+			raceEnd("&fВремя вышло.")
+			stop
+		set {_left} to 0
+		loop {race::p::*}:
+			loop-value is online
+			{race::done::%loop-index%} is not set
+			add 1 to {_left}
+		if {_left} is 0:
+			raceEnd("&fВсе участники финишировали!")
+	# посторонних в трассе во время гонки выводим наверх
+	if {race::state} is "prep" or "race":
+		loop all players:
+			{race::p::%uuid of loop-player%} is not set
+			raceInTrack(location of loop-player) is true
+			make loop-player dismount
+			teleport loop-player to location(14.5, 65, -89.5, world "world", 180, 0)
+			send "{@PRE} &fСейчас на трассе идёт гонка — подожди пару минут." to loop-player
+
+# финиш = конец спуска: гонщик спустился ниже первой части трассы (y < -17), дальше начинаются ледяные этажи
+every 3 ticks:
+	{race::state} is "race"
+	loop {race::p::*}:
+		loop-value is online
+		{race::done::%loop-index%} is not set
+		loop-value is riding
+		"%type of vehicle of loop-value%" contains "boat" or "raft"
+		raceInTrack(location of loop-value) is true
+		y-coordinate of loop-value < -17
+		set {race::done::%loop-index%} to true
+		set {_ms} to round(((unix timestamp of now) - {race::go}) * 1000)
+		add "%name of loop-value% — %raceFmt({_ms})%" to {race::order::*}
+		set {_place} to size of {race::order::*}
+		if {_place} is 1:
+			broadcast "{@PRE} &6&l1 МЕСТО! &e%name of loop-value% &fпроходит трассу за &e%raceFmt({_ms})% &fи забирает &e{@PRIZETEXT}&f!"
+			make console execute command "minecraft:give %name of loop-value% {@PRIZE}"
+			send title "&6&l1 МЕСТО" with subtitle "&e%raceFmt({_ms})%" to loop-value for 4 seconds
+			play sound "ui.toast.challenge_complete" to loop-value
+		else:
+			broadcast "{@PRE} &e%{_place}% место &f— %name of loop-value% (&e%raceFmt({_ms})%&f)"
+			if {_place} is 2:
+				make console execute command "minecraft:give %name of loop-value% {@PRIZE2}"
+				send "{@PRE} &fТвой приз за 2 место — &e8 алмазов&f!" to loop-value
+			if {_place} is 3:
+				make console execute command "minecraft:give %name of loop-value% {@PRIZE3}"
+				send "{@PRE} &fТвой приз за 3 место — &e4 алмаза&f!" to loop-value
+			send title "&e%{_place}% место" with subtitle "&f%raceFmt({_ms})%" to loop-value for 3 seconds
+
+# вылез из лодки во время гонки — новая лодка появляется сама и сажает обратно
+on vehicle exit:
+	event-entity is a player
+	{race::state} is "prep" or "race"
+	{race::p::%uuid of event-entity%} is set
+	{race::done::%uuid of event-entity%} is not set
+	set {_p} to event-entity
+	wait 4 ticks
+	{_p} is online
+	{race::state} is "prep" or "race"
+	{_p} is not riding
+	set {_loc} to location of {_p}
+	spawn an oak boat at {_loc}
+	set {_b} to last spawned entity
+	make {_p} ride {_b}
+	send action bar "&bНовая лодка — гони дальше!" to {_p}
+
+on quit:
+	{race::p::%uuid of player%} is set
+	{race::state} is "reg"
+	delete {race::p::%uuid of player%}
+
+# во время подготовки и гонки участникам нельзя телепортироваться командами
+on command:
+	{race::state} is "prep" or "race"
+	{race::p::%uuid of player%} is set
+	{race::done::%uuid of player%} is not set
+	command is not "гонка" or "race"
+	cancel event
+	send "{@PRE} &cВо время гонки команды недоступны. Выйти: /гонка выйти" to player
+
+command /гонка [<text>]:
+	aliases: /race, /gonka
+	trigger:
+		set {_a} to arg-1
+		if {_a} is "start":
+			command sender has permission "lunarace.admin"
+			if {race::state} is not "idle":
+				send "{@PRE} &cГонка уже идёт." to command sender
+				stop
+			raceOpen(60)
+			stop
+		if {_a} is "stop":
+			command sender has permission "lunarace.admin"
+			raceEnd("&cГонка остановлена администрацией.")
+			stop
+		if {_a} is "выйти" or "leave" or "exit" or "выход":
+			if {race::p::%uuid of player%} is set:
+				delete {race::p::%uuid of player%}
+				set {race::done::%uuid of player%} to true
+				send "{@PRE} &fТы вышел из гонки." to player
+			stop
+		if {race::state} is "reg":
+			if {race::p::%uuid of player%} is set:
+				send "{@PRE} &fТы уже записан. Записано: &e%raceCount()%&f, старт через &e%{race::t}% с&f. &7Выйти: /гонка выйти" to player
+				stop
+			set {race::p::%uuid of player%} to player
+			send "{@PRE} &aТы записан на гонку! &fСтарт через &e%{race::t}% с&f — тебя перенесёт на старт." to player
+			broadcast "{@PRE} &e%name of player% &fзаписался на гонку. Участников: &e%raceCount()%"
+			stop
+		if {race::state} is "prep" or "race":
+			send "{@PRE} &fГонка уже идёт — следующая примерно через 2 часа." to player
+			stop
+		set {_left} to {race::next} - (unix timestamp of now)
+		set {_min} to ceil({_left} / 60)
+		send "{@PRE} &fСледующая гонка примерно через &e%{_min}% мин&f. Её объявят в чате — запишись командой &e/гонка&f." to player
+		send "{@PRE} &7Заезд: весь спуск со спиралью, до входа в ледяные этажи. Нужно минимум {@MIN} участника. Призы: 1 место — 16 алмазов, 2 — 8, 3 — 4." to player
