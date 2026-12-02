@@ -1,0 +1,27 @@
+# Модули LunaEvents. false = выключить модуль (нужен рестарт).
+# Настройки каждого ивента лежат в старых папках: plugins/LunaBloodMoon, LunaEclipse, LunaMoonfall, LunaGeyser
+modules:
+  bloodmoon: false
+  eclipse: false
+  moonfall: false
+  geyser: false
+  staffwatch: true
+  mace: true
+  trials: true
+  santa: true
+
+# Урон от вагонетки с динамитом: 1.0 — как в ванилле, 0.5 — в два раза меньше.
+tnt-minecart-damage-multiplier: 0.5
+
+# Баны.
+bans:
+  # русский экран бана: причина, кто выдал, дата разбана и сколько осталось
+  screen: true
+  # «/ban ник 5d причина» выдаёт временный бан (раньше «5d» становилось причиной, а бан — вечным)
+  fix-ban-duration: true
+  default-reason: "Нарушение правил"
+  show-source: true
+  timezone: "Europe/Moscow"
+  timezone-label: "МСК"
+  header: "<gradient:#B48CFF:#7FD8FF><b>☾ LunaSMP</b></gradient>"
+  appeal: "<gray>Не согласен? Подай апелляцию в Discord LunaSMP."
