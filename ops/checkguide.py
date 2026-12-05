@@ -16,8 +16,16 @@ T = token()
 def req(method, path, body=None):
     r = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": "Bot " + T, "Content-Type": "application/json", "User-Agent": "VertexBot (guide, 1.0)"})
-    with urllib.request.urlopen(r) as resp:
-        t = resp.read(); return json.loads(t) if t else None
+    import time, urllib.error
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(r) as resp:
+                t = resp.read(); time.sleep(0.6); return json.loads(t) if t else None
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 5: raise
+            try: wait = float(json.loads(e.read()).get("retry_after", 2))
+            except Exception: wait = 2
+            time.sleep(wait + 0.5)
 
 G = [
 ("Проверка на читы. Часть 1 — главные принципы", 0xE74C3C,
@@ -172,14 +180,12 @@ have = {e.get("title") for m in old if m["author"]["id"] == me for e in m.get("e
 for m in old:
     if m["author"]["id"] == me and any((e.get("title") or "").startswith("Урок 1. Проверка на читы") for e in m.get("embeds", [])):
         req("DELETE", f"/channels/{ch['id']}/messages/{m['id']}"); print("удалён старый короткий урок 1")
-first = None
 for title, color, desc in G:
     if title in have:
         print("уже есть:", title); continue
     m = req("POST", f"/channels/{ch['id']}/messages", {"embeds": [{"title": title, "description": desc, "color": color}]})
-    first = first or m
+    if title == G[0][0]:
+        try: req("PUT", f"/channels/{ch['id']}/pins/{m['id']}")
+        except Exception: pass
     print("отправлено:", title)
-if first:
-    try: req("PUT", f"/channels/{ch['id']}/pins/{first['id']}")
-    except Exception: pass
 print("DONE:", ch["name"])

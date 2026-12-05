@@ -15,8 +15,16 @@ T = token()
 def req(method, path, body=None):
     r = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": "Bot " + T, "Content-Type": "application/json", "User-Agent": "VertexBot (acadfill, 1.0)"})
-    with urllib.request.urlopen(r) as resp:
-        t = resp.read(); return json.loads(t) if t else None
+    import time, urllib.error
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(r) as resp:
+                t = resp.read(); time.sleep(0.6); return json.loads(t) if t else None
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 5: raise
+            try: wait = float(json.loads(e.read()).get("retry_after", 2))
+            except Exception: wait = 2
+            time.sleep(wait + 0.5)
 C = 0x9B87F5
 CONTENT = {
 "новости-академии": [
