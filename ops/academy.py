@@ -21,7 +21,7 @@ def req(method, path, body=None):
 cfg = json.load(open(os.path.join(BASE, "config.json"), encoding="utf-8"))
 # видят раздел только: Академик + Создатель, Совладелец, Главный админ, Куратор (обычные админы и модераторы — нет)
 senior = {"1485727606861988000", "1561367338085912597", "1485727212920635512", CURATOR}
-_dep = next((r for r in req("GET", f"/guilds/{GUILD}/roles") if r["name"].lower() == "зам. куратора"), None)
+_dep = next((r for r in req("GET", f"/guilds/{GUILD}/roles") if r["name"].lower() in ("зам. куратора", "заместитель руководителя администрации")), None)
 if _dep: senior.add(_dep["id"])
 VIEW, SEND, HIST, EMBED, ATTACH, MANAGE, MENTION, REACT = 1024, 2048, 65536, 16384, 32768, 8192, 131072, 64
 THREADS = 34359738368 | 68719476736 | 274877906944

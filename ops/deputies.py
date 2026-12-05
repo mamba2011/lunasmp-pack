@@ -1,9 +1,10 @@
-# Роль «Зам. куратора»: полный доступ к Академии, отдельный канал замов, выдача роли указанным людям.
+# Роль «Заместитель руководителя администрации»: полный доступ к Академии, отдельный канал замов, выдача роли указанным людям.
 # Аргументы: ники или ID участников (по умолчанию searchinterpoll и Tr4fikk).
 import json, os, re, sys, time, urllib.request, urllib.parse, urllib.error
 GUILD = "1485717760544870484"; CURATOR = "1577241757052047400"
 TOP = ["1485727606861988000", "1561367338085912597", "1485727212920635512", CURATOR]
-NAME = "Зам. куратора"
+NAME = "Заместитель руководителя администрации"
+OLD_NAMES = ("зам. куратора",)
 BASE = os.path.expanduser("~/apps/lunasmp-bot"); API = "https://discord.com/api/v10"
 def token():
     for k in ("DISCORD_TOKEN", "BOT_TOKEN", "TOKEN"):
@@ -33,6 +34,9 @@ FULL = VIEW | SEND | HIST | EMBED | ATTACH | MANAGE | MENTION | REACT | THREADS 
 me = req("GET", "/users/@me")["id"]
 roles = req("GET", f"/guilds/{GUILD}/roles")
 role = next((r for r in roles if r["name"].lower() == NAME.lower()), None)
+old = next((r for r in roles if r["name"].lower() in OLD_NAMES), None)
+if not role and old:
+    role = req("PATCH", f"/guilds/{GUILD}/roles/{old['id']}", {"name": NAME}); print("роль переименована в", NAME)
 if not role:
     role = req("POST", f"/guilds/{GUILD}/roles", {"name": NAME, "color": 0xB39DFF, "hoist": True, "mentionable": True, "permissions": "0"})
     print("роль создана:", NAME, role["id"])
@@ -42,7 +46,7 @@ R = role["id"]
 cur = next((r for r in roles if r["id"] == CURATOR), None)
 if cur:
     try:
-        req("PATCH", f"/guilds/{GUILD}/roles", [{"id": R, "position": max(1, cur["position"] - 1)}]); print("роль поставлена сразу под Куратором")
+        req("PATCH", f"/guilds/{GUILD}/roles", [{"id": R, "position": max(1, cur["position"] - 1)}]); print("роль поставлена сразу под ролью Куратора")
     except Exception as e:
         print("позицию роли не поменял (роль бота ниже):", e)
 chans = req("GET", f"/guilds/{GUILD}/channels")
