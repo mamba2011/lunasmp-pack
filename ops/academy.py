@@ -29,12 +29,14 @@ VOICE_FULL = VOICE_BASE | MOVE | MUTE | DEAF | PRIO | MANAGE
 me = req("GET", "/users/@me")["id"]
 
 roles = req("GET", f"/guilds/{GUILD}/roles")
-acad = next((r for r in roles if r["name"].lower() == "академия"), None)
+acad = next((r for r in roles if r["name"].lower() in ("академик", "академия")), None)
 if not acad:
-    acad = req("POST", f"/guilds/{GUILD}/roles", {"name": "Академия", "color": 0x9B87F5, "hoist": False, "mentionable": True, "permissions": "0"})
-    print("ROLE created: Академия", acad["id"])
+    acad = req("POST", f"/guilds/{GUILD}/roles", {"name": "Академик", "color": 0x9B87F5, "hoist": False, "mentionable": True, "permissions": "0"})
+    print("ROLE created: Академик", acad["id"])
 else:
-    print("ROLE exists: Академия", acad["id"])
+    if acad["name"] != "Академик":
+        req("PATCH", f"/guilds/{GUILD}/roles/{acad['id']}", {"name": "Академик"})
+    print("ROLE ready: Академик", acad["id"])
 A = acad["id"]
 mod = next((r for r in roles if r["id"] == MOD), None)
 if mod:
@@ -59,11 +61,19 @@ if not cat:
     print("CATEGORY created:", cat["name"], cat["id"])
 else:
     print("CATEGORY exists:", cat["name"], cat["id"])
+RO = (VIEW | HIST | REACT, SEND | THREADS)
+RW = (VIEW | SEND | HIST | EMBED | ATTACH | REACT | THREADS, 0)
 spec = [
-    ("⟨📌⟩-памятки", 0, "Главные памятки для академиков: как проверять, наказывать и вести обращения", VIEW | HIST | REACT, SEND | THREADS, TXT_FULL),
-    ("⟨📝⟩-отчёты-академиков", 0, "Отчёты академиков о проделанной работе", VIEW | SEND | HIST | EMBED | ATTACH | REACT, 0, TXT_FULL),
-    ("⟨💬⟩-чат-академии", 0, "Общение академиков с кураторами", VIEW | SEND | HIST | EMBED | ATTACH | REACT | THREADS, 0, TXT_FULL),
+    ("⟨📢⟩-новости-академии", 0, "Объявления куратора для академиков", *RO, TXT_FULL),
+    ("⟨📌⟩-памятки", 0, "Главные памятки: как проверять, наказывать и вести обращения", *RO, TXT_FULL),
+    ("⟨📈⟩-система-повышения", 0, "Как академик становится модератором и как растёт дальше", *RO, TXT_FULL),
+    ("⟨📚⟩-обучение", 0, "Материалы и уроки от куратора", *RO, TXT_FULL),
+    ("⟨🎯⟩-задания", 0, "Задания на неделю от куратора", *RO, TXT_FULL),
+    ("⟨📝⟩-отчёты-академиков", 0, "Отчёты академиков о проделанной работе", *RW, TXT_FULL),
+    ("⟨❓⟩-вопросы-куратору", 0, "Вопросы куратору по работе и правилам", *RW, TXT_FULL),
+    ("⟨💬⟩-чат-академии", 0, "Общение академиков", *RW, TXT_FULL),
     ("⟨🔊⟩ Академия", 2, None, VOICE_BASE, 0, VOICE_FULL),
+    ("⟨🎓⟩ Обучение и обзвоны", 2, None, VOICE_BASE, 0, VOICE_FULL),
 ]
 have = {c["name"]: c for c in chans if c.get("parent_id") == cat["id"]}
 for name, typ, topic, allow, deny, full in spec:
@@ -73,4 +83,4 @@ for name, typ, topic, allow, deny, full in spec:
     if topic: body["topic"] = topic
     c = req("POST", f"/guilds/{GUILD}/channels", body)
     print("CREATED:", c["name"], c["id"])
-print("DONE. Academy role id:", A, "| visible to: Академия + senior roles:", len(senior))
+print("DONE. Академик role id:", A, "| visible to: Академия + senior roles:", len(senior))
