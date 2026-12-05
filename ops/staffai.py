@@ -47,12 +47,37 @@ if chk.returncode != 0:
 uid = os.getuid(); env = dict(os.environ, XDG_RUNTIME_DIR=f"/run/user/{uid}", DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{uid}/bus")
 r = subprocess.run(["systemctl", "--user", "restart", "lunasmp.service"], env=env, capture_output=True, text=True)
 print("перезапуск бота:", "OK" if r.returncode == 0 else r.stderr)
+
+def staff_parent_and_ow(chans):
+    ins = next((c for c in chans if c["type"] == 0 and "инструктаж" in c["name"].lower()), None)
+    parent = ins.get("parent_id") if ins else None
+    cat = next((c for c in chans if c["id"] == parent), None) if parent else None
+    return parent, (cat.get("permission_overwrites", []) if cat else [])
+def ensure_panel(ch_id, title, desc, components):
+    me = req("GET", "/users/@me")["id"]
+    for m in req("GET", f"/channels/{ch_id}/messages?limit=50"):
+        if m["author"]["id"] == me and any(e.get("title") == title for e in m.get("embeds", [])):
+            req("PATCH", f"/channels/{ch_id}/messages/{m['id']}", {"embeds": [{"title": title, "description": desc, "color": 0x7B5CFF}], "components": components})
+            print("панель обновлена"); return
+    m = req("POST", f"/channels/{ch_id}/messages", {"embeds": [{"title": title, "description": desc, "color": 0x7B5CFF}], "components": components})
+    try: req("PUT", f"/channels/{ch_id}/pins/{m['id']}")
+    except Exception: pass
+    print("панель отправлена и закреплена")
 chans = req("GET", f"/guilds/{GUILD}/channels")
 target = sys.argv[1] if len(sys.argv) > 1 else None
-ch = next((c for c in chans if c["id"] == target), None) if target else next((c for c in chans if c["type"] == 0 and "инструктаж" in c["name"].lower()), None)
+ch = next((c for c in chans if c["id"] == target), None) if target else next((c for c in chans if c["type"] == 0 and "ии-помощник" in c["name"]), None)
 if not ch:
-    sys.exit("канал для кнопки не найден — укажи ID канала: vx staffai <id>")
-req("POST", f"/channels/{ch['id']}/messages", {"embeds": [{"title": "Личный ИИ-помощник администрации",
-    "description": "Нажми кнопку — откроется твой личный канал с помощником. Его видишь только ты, владелец и бот.\n\nСпрашивай по правилам и модам, присылай скриншоты папок и процессов с проверок: помощник скажет, есть ли там запрещённое, какой пункт и какое наказание.",
-    "color": 0x7B5CFF}], "components": [{"type": 1, "components": [{"type": 2, "style": 1, "label": "Открыть помощника", "custom_id": "vxai:open"}]}]})
-print("кнопка помощника отправлена в канал:", ch["name"])
+    parent, ow = staff_parent_and_ow(chans)
+    me = req("GET", "/users/@me")["id"]
+    W = 2048 | 34359738368 | 68719476736 | 274877906944  # писать и создавать ветки — только бот
+    ow = [dict(o, allow=str(int(o["allow"]) & ~W), deny=str(int(o["deny"]) | W)) for o in ow if o["id"] != me]
+    if not any(o["id"] == GUILD for o in ow):
+        ow.append({"id": GUILD, "type": 0, "allow": "0", "deny": str(W)})
+    ow.append({"id": me, "type": 1, "allow": str(1024 | 2048 | 65536 | 16384), "deny": "0"})
+    ch = req("POST", f"/guilds/{GUILD}/channels", {"name": "⟨🤖⟩-ии-помощник", "type": 0, "parent_id": parent, "permission_overwrites": ow,
+        "topic": "Нажми кнопку — откроется твой личный канал с ИИ-помощником"})
+    print("создан канал:", ch["name"])
+ensure_panel(ch["id"], "Личный ИИ-помощник администрации",
+    "Нажми кнопку — откроется твой личный канал с помощником. Его видишь только ты, владелец и бот.\n\n"
+    "Спрашивай по правилам и модам, присылай скриншоты папок и процессов с проверок: помощник скажет, есть ли там запрещённое, какой пункт и какое наказание.",
+    [{"type": 1, "components": [{"type": 2, "style": 1, "label": "Открыть помощника", "custom_id": "vxai:open"}]}])
