@@ -19,7 +19,8 @@ def req(method, path, body=None):
     with urllib.request.urlopen(r) as resp:
         t = resp.read(); return json.loads(t) if t else None
 cfg = json.load(open(os.path.join(BASE, "config.json"), encoding="utf-8"))
-senior = {str(x) for x in cfg.get("staff_watch", {}).get("senior_role_ids", [])} | {CURATOR}
+# видят раздел только: Академик + Создатель, Совладелец, Главный админ, Куратор (обычные админы и модераторы — нет)
+senior = {"1485727606861988000", "1561367338085912597", "1485727212920635512", CURATOR}
 VIEW, SEND, HIST, EMBED, ATTACH, MANAGE, MENTION, REACT = 1024, 2048, 65536, 16384, 32768, 8192, 131072, 64
 THREADS = 34359738368 | 68719476736 | 274877906944
 CONNECT, SPEAK, VAD, STREAM, MOVE, MUTE, DEAF, PRIO = 1048576, 2097152, 33554432, 512, 16777216, 4194304, 8388608, 256
@@ -60,7 +61,8 @@ if not cat:
         "permission_overwrites": ow(VIEW | HIST | CONNECT, 0, TXT_FULL | VOICE_FULL)})
     print("CATEGORY created:", cat["name"], cat["id"])
 else:
-    print("CATEGORY exists:", cat["name"], cat["id"])
+    req("PATCH", f"/channels/{cat['id']}", {"permission_overwrites": ow(VIEW | HIST | CONNECT, 0, TXT_FULL | VOICE_FULL)})
+    print("CATEGORY exists, права обновлены:", cat["name"], cat["id"])
 RO = (VIEW | HIST | REACT, SEND | THREADS)
 RW = (VIEW | SEND | HIST | EMBED | ATTACH | REACT | THREADS, 0)
 spec = [
@@ -78,9 +80,10 @@ spec = [
 have = {c["name"]: c for c in chans if c.get("parent_id") == cat["id"]}
 for name, typ, topic, allow, deny, full in spec:
     if name in have:
-        print("exists:", name, have[name]["id"]); continue
+        req("PATCH", f"/channels/{have[name]['id']}", {"permission_overwrites": ow(allow, deny, full)})
+        print("exists, права обновлены:", name); continue
     body = {"name": name, "type": typ, "parent_id": cat["id"], "permission_overwrites": ow(allow, deny, full)}
     if topic: body["topic"] = topic
     c = req("POST", f"/guilds/{GUILD}/channels", body)
     print("CREATED:", c["name"], c["id"])
-print("DONE. Академик role id:", A, "| visible to: Академия + senior roles:", len(senior))
+print("DONE. Академик:", A, "| раздел видят: Академик, Создатель, Совладелец, Главный админ, Куратор")
