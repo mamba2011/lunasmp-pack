@@ -65,9 +65,11 @@ S = [
 ("4.5", "Запрещена реклама в никах.\nНаказание: требование сменить ник; при отказе — бан до смены ника."),
 ]),
 ("5. Запрещённые модификации", 0xFF6B6B, [
-("5.1", "Запрещено использовать и хранить модификации клиента Minecraft Java версий 1.21.11–26.3, которые дают преимущество над другими игроками.\nНаказание: бан 10 суток; при добровольном признании — 7 суток."),
+("5.1", "Запрещено использовать и хранить модификации клиента Minecraft Java версий 1.21.11–26.3, которые дают преимущество над другими игроками.\nНаказание: бан 7 суток; при добровольном признании — 5 суток."),
 ("5.2", "Аналоги перечисленных модификаций, не указанные в списке, тоже запрещены. Полный список — на таблице ниже."),
 ("5.3 · Разрешено", "Feather, Lunar, ReplayMod, Flashback, Easy Place (функция Litematica), Chunks fade in, сортировка инвентаря (Client Sort, Sort It Out!, Lightweight Inventory Sorting и подобные), Mouse Tweaks, More Mouse Tweaks, Shulker Box Tooltip, Simple Shulker Preview."),
+("5.4 · Хранение", "Хранение запрещённых модификаций без использования: файлы найдены при проверке, но следов использования нет.\nНаказание: бан 3 суток; при добровольном признании — 1 сутки."),
+("5.5 · Отказ от проверки", "Отказ от проверки, выход с сервера или удаление файлов во время проверки приравниваются к использованию.\nНаказание: бан 7 суток."),
 ]),
 ]
 
@@ -104,6 +106,29 @@ if mode == "preview":
     publish(PREVIEW)
 elif mode == "publish":
     publish(RULES)
+elif mode == "update":
+    me = req("GET", "/users/@me")["id"]
+    msgs = req("GET", f"/channels/{RULES}/messages?limit=50")
+    by = {}
+    for m in msgs:
+        if m["author"]["id"] == me and m.get("embeds"):
+            by[(m["embeds"][0].get("title") or "")] = m
+    for i, (title, color, items) in enumerate(S):
+        m = by.get(title)
+        if not m:
+            print("not found, skip:", title); continue
+        e = {"title": title, "description": desc(items), "color": color}
+        if i == len(S) - 1:
+            e["footer"] = {"text": "Редакция от 05.12.2026 · Незнание правил не освобождает от ответственности"}
+        body = {"embeds": [e]}
+        if m.get("attachments"):
+            e["image"] = {"url": "attachment://" + m["attachments"][0]["filename"]}
+            body["attachments"] = [{"id": a["id"]} for a in m["attachments"]]
+        old = m["embeds"][0].get("description")
+        if old == e["description"]:
+            print("same:", title); continue
+        req("PATCH", f"/channels/{RULES}/messages/{m['id']}", body)
+        print("UPDATED:", title)
 elif mode == "replace":
     for mid in OLD_IDS:
         try:
