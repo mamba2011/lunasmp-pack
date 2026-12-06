@@ -30,10 +30,13 @@ def when(s): return datetime.fromtimestamp(((int(s) >> 22) + 1420070400000) / 10
 me = req("GET", "/users/@me")["id"]
 chans = req("GET", f"/guilds/{GUILD}/channels")
 out, n = [], 0
+cats = {c["id"] for c in chans if c.get("type") == 4 and re.search(r"заявк|тикет|ticket", c.get("name", ""), re.I)}
+skipped = []
 for c in sorted(chans, key=lambda c: int(c["id"])):
     if c.get("type") != 0: continue
     topic = c.get("topic") or ""
-    if not (c["name"].startswith("ticket-") or "Обращение #" in topic): continue
+    in_cat = c.get("parent_id") in cats and not re.search(r"подать|заявку$|правил|инфо", c["name"], re.I)
+    if not (re.match(r"(ticket|closed)-", c["name"]) or "Обращение #" in topic or in_cat): continue
     msgs = []; before = None
     for _ in range(3):
         ms = req("GET", f"/channels/{c['id']}/messages?limit=100" + (f"&before={before}" if before else "")) or []
@@ -41,11 +44,21 @@ for c in sorted(chans, key=lambda c: int(c["id"])):
         if len(ms) < 100: break
         before = ms[-1]["id"]
     msgs.reverse()
-    card = next((m for m in msgs if m["author"]["id"] == me and m.get("embeds") and "Обращение" in (m["embeds"][0].get("title") or "")), None)
-    if not card: continue
+    card = next((m for m in msgs if m.get("embeds") and (m["embeds"][0].get("fields") or m["embeds"][0].get("description"))), None)
+    if not card:
+        if msgs:
+            n += 1
+            out.append("=" * 60)
+            out.append(f"#{c['name']} (без карточки бота)  |  создан {when(c['id']).strftime('%d.%m.%Y %H:%M')} UTC  |  https://discord.com/channels/{GUILD}/{c['id']}")
+            for m in msgs[:30]:
+                out.append(f"  {m['author'].get('username')}: {(m.get('content') or '').replace(chr(10), ' ')[:500]}")
+        else: skipped.append(c["name"])
+        continue
     e = card["embeds"][0]; f = {x["name"]: x["value"] for x in e.get("fields", [])}
-    theme = f.get("Тема", "") + " " + topic
-    if not re.search(r"анкет|в команду|заявк", theme, re.I): continue
+    if e.get("description") and not f: f = {"Текст": e["description"][:1500]}
+    theme = f.get("Тема", "") + " " + topic + " " + (e.get("title") or "")
+    if not re.search(r"анкет|в команду|заявк|роль|хелпер|модер", theme + " " + json.dumps(f, ensure_ascii=False), re.I):
+        skipped.append(f"{c['name']} (тема: {f.get('Тема', '?')})"); continue
     n += 1
     uid = (re.search(r"User ID:\s*(\d+)", e.get("footer", {}).get("text", "") + " " + (e.get("description") or "") + " " + json.dumps(f, ensure_ascii=False)) or re.search(r"\((\d{15,})\)", topic))
     uid = uid.group(1) if uid else "?"
@@ -62,6 +75,7 @@ for c in sorted(chans, key=lambda c: int(c["id"])):
             txt = (m.get("content") or "").replace("\n", " ")[:400]
             att = f" [вложений: {len(m['attachments'])}]" if m.get("attachments") else ""
             out.append(f"  {m['author'].get('username')}: {txt}{att}")
+out.append("=" * 60); out.append("Пропущены (не анкеты или пустые): " + ", ".join(skipped))
 report = f"АНКЕТЫ В КОМАНДУ VERTEX SMP — {n} шт., собрано {datetime.now(timezone.utc).strftime('%d.%m.%Y %H:%M')} UTC\n" + "\n".join(out)
 print(report[:3000] + ("\n... (полностью — в файле)" if len(report) > 3000 else ""))
 b = "----" + uuid.uuid4().hex
