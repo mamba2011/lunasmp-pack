@@ -45,6 +45,7 @@ long_parts = [m for m in msgs if m["author"]["id"] == me and m.get("embeds") and
 short = next((m for m in msgs if m["author"]["id"] == me and m.get("embeds") and m["embeds"][0].get("title") == TITLE), None)
 print(f"Канал: {ch['name']}. Длинных частей гайда: {len(long_parts)}. Короткая памятка уже есть: {'да' if short else 'нет'}")
 for m in long_parts: print("  удалить:", m["embeds"][0]["title"])
+print("  подпись PDF: «Полная инструкция «Проверка на читы» — все шаги с примерами…»")
 if not APPLY: sys.exit("\nЭто предпросмотр. Чтобы выполнить, запусти с аргументом apply. PDF и другие сообщения не трогаются.")
 for m in long_parts: req("DELETE", f"/channels/{ch['id']}/messages/{m['id']}")
 emb = {"title": TITLE, "description": DESC, "color": 0x7B5CFF}
@@ -52,4 +53,8 @@ if short: req("PATCH", f"/channels/{ch['id']}/messages/{short['id']}", {"embeds"
 else:
     m = req("POST", f"/channels/{ch['id']}/messages", {"embeds": [emb]})
     if m: req("PUT", f"/channels/{ch['id']}/pins/{m['id']}")
+PDF_TEXT = "**Полная инструкция «Проверка на читы»** — все шаги с примерами для Windows и macOS в одном PDF. Скачай и держи под рукой на проверках."
+pdf = next((m for m in msgs if m["author"]["id"] == me and any(a.get("filename", "").endswith(".pdf") for a in m.get("attachments", []))), None)
+if pdf and pdf.get("content") != PDF_TEXT:
+    req("PATCH", f"/channels/{ch['id']}/messages/{pdf['id']}", {"content": PDF_TEXT}); print("Подпись PDF изменена на «Полная инструкция».")
 print("Готово: длинный гайд убран, короткая памятка опубликована и закреплена.")
