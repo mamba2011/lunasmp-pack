@@ -78,5 +78,7 @@ TEXT = """## Changelog
 
 @everyone"""
 assert len(TEXT) < 2000, len(TEXT)
-m = req("POST", f"/channels/{c['id']}/messages", {"content": TEXT, "allowed_mentions": {"parse": ["everyone"]}})
+QUIET = "quiet" in sys.argv
+if QUIET: TEXT = TEXT.replace("@everyone", "").rstrip()
+m = req("POST", f"/channels/{c['id']}/messages", {"content": TEXT, "allowed_mentions": {"parse": [] if QUIET else ["everyone"]}})
 print("POSTED changelog message", m["id"])
