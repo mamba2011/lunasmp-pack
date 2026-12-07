@@ -1,4 +1,4 @@
-# Закрывает тикеты «Анкета в команду»: пишет кандидату ответ (допущен / отказ с причиной), помечает карточку «Закрыто»,
+# Закрывает тикеты «Анкета в команду» с ОТКАЗОМ: пишет кандидату причину отказа, помечает карточку «Закрыто»,
 # переименовывает канал ticket-… в closed-…, кандидат может читать, но не писать. Каналы НЕ удаляются.
 # Без аргументов: предпросмотр. С аргументом apply: выполнить.
 import json, os, re, sys, time, urllib.request, urllib.error
@@ -48,7 +48,7 @@ for c in sorted(req("GET", f"/guilds/{GUILD}/channels"), key=lambda c: int(c["id
     card = next((m for m in sorted(msgs, key=lambda m: int(m["id"])) if m["author"]["id"] == me and m.get("embeds") and re.search(r"Обращение #\d+", m["embeds"][0].get("title") or "")), None)
     if not card: continue
     e = card["embeds"][0]; num = int(re.search(r"#(\d+)", e["title"]).group(1))
-    if num not in ADMIT and num not in NO: continue
+    if num not in NO: continue  # закрываем только отказы, допущенные остаются открытыми
     f = {x["name"]: x["value"] for x in e.get("fields", [])}
     uid = re.search(r"<@!?(\d+)>", f.get("Игрок", "")); uid = uid.group(1) if uid else None
     text = OK if num in ADMIT else NO[num]
