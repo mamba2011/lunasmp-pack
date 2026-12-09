@@ -1,0 +1,56 @@
+# ================== VertexMapGuard ==================
+# Запрет мини-карт и карт мира на Vertex SMP (правило 5.6).
+
+# Что делать, если найден запрещённый мод:
+#   kick         — моды, которые можно выключить сигналом, выключаются; если выключить нельзя — игрок не допускается на сервер
+#   disable-only — только отправлять сигналы отключения, никого не кикать
+action: kick
+
+# Через сколько тиков после входа проверять каналы игрока (20 тиков = 1 секунда).
+# Моды регистрируют свои каналы не мгновенно, поэтому проверка идёт с задержкой.
+check-delay-ticks: 40
+
+# Сообщение при кике. {mod} — название найденного мода. & — цветовые коды, \n — новая строка.
+kick-message: "&cМини-карты запрещены на Vertex SMP (правило 5.6).\n&fУдалите мод &e{mod} &fи зайдите снова."
+
+# Запрещённые моды. Ключ — пространство имён каналов мода (часть до двоеточия, например journeymap:perm_req).
+#   name    — название мода для сообщения и лога
+#   disable — как выключается:
+#       xaero-minimap — Xaero's Minimap: официальный код полностью скрывает мини-карту → не кикаем
+#       voxelmap      — VoxelMap: серверные настройки по каналу voxelmap:settings (мини-карта, карта мира, радар, пещеры) → не кикаем
+#       none          — выключить нельзя → кик (в режиме kick)
+# Имена каналов проверены в самих модах для 1.21.11 (Fabric), см. README.
+mods:
+  xaerominimap:   { name: "Xaero's Minimap",   disable: xaero-minimap }   # канал xaerominimap:main
+  xaeroworldmap:  { name: "Xaero's World Map", disable: none }            # xaeroworldmap:main — карту мира Xaero выключить нельзя, только «честный режим»
+  journeymap:     { name: "JourneyMap",        disable: none }            # journeymap:version, journeymap:perm_req, ...
+  voxelmap:       { name: "VoxelMap",          disable: voxelmap }        # voxelmap:settings, voxelmap:overlay, voxelmap:icons
+  ftbchunks:      { name: "FTB Chunks",        disable: none }            # ftbchunks:*
+  mapfrontiers:   { name: "MapFrontiers",      disable: none }            # mapfrontiers:packet_handshake, ...
+
+# Сигналы отключения (невидимы для игрока).
+signals:
+  # Слать коды Xaero ВСЕМ игрокам при входе, смене мира и возрождении (даже если канал не найден).
+  # Так выключается и Xaero с переименованным каналом. Коды уходят в строку над хотбаром — в чате ничего не видно.
+  xaero-to-everyone: true
+  xaero-fair-play: true      # §f§a§i§r§x§a§e§r§o — без пещер и радара (мини-карта и карта мира Xaero)
+  xaero-hide-minimap: true   # §n§o§m§i§n§i§m§a§p — полностью скрыть мини-карту Xaero
+  voxelmap: true             # пакет voxelmap:settings: мини-карта, карта мира, радар и пещеры запрещены
+
+# Lunar Client: если на сервере стоит плагин Apollo-Bukkit, встроенная мини-карта Lunar выключается для всех.
+lunar:
+  disable-minimap: true
+
+# Feather Client: если на сервере стоит Feather Server API, эти моды Feather блокируются при входе.
+# Названия — как в списке модов Feather Server API. Проверьте название мини-карты в их документации.
+feather:
+  block-mods:
+    - minimap
+
+# Лог: консоль и файл plugins/VertexMapGuard/log.txt (ник, время, найденный мод, что сделано)
+log:
+  console: true
+  file: true
+
+# Отладка: писать в консоль все каналы и клиент каждого входящего игрока (/mapguard debug on|off)
+debug: false

@@ -1,0 +1,19 @@
+name: VertexMapGuard
+version: '${version}'
+main: dev.vertex.mapguard.VertexMapGuard
+api-version: '1.21.11'
+description: Запрет мини-карт и карт мира на Vertex SMP
+authors: [Vertex]
+softdepend: [Apollo-Bukkit, FeatherServerAPI, feather-server-api]
+commands:
+  mapguard:
+    description: Управление VertexMapGuard
+    usage: /mapguard <reload|check|debug>
+    permission: vertex.mapguard.admin
+permissions:
+  vertex.mapguard.admin:
+    description: Команды /mapguard
+    default: op
+  vertex.mapguard.bypass:
+    description: Не проверять игрока (администрация, съёмка видео)
+    default: false
