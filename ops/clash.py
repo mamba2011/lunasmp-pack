@@ -121,8 +121,11 @@ def setup():
     for k, cl in c["clans"].items():
         if cl.get("role") not in roles:
             r = req("POST", f"/guilds/{GUILD}/roles", {"name": f"Клан {cl['name']}", "color": cl["color"],
-                                                       "hoist": False, "mentionable": True}, "Vertex Clash")
+                                                       "hoist": False, "mentionable": True, "permissions": "0"}, "Vertex Clash")
             cl["role"] = r["id"]; print("роль создана:", r["name"])
+        elif roles[cl["role"]].get("permissions") != "0":
+            req("PATCH", f"/guilds/{GUILD}/roles/{cl['role']}", {"permissions": "0"}, "Vertex Clash: роль без лишних прав")
+            print("права роли обнулены:", roles[cl["role"]]["name"])
     if c.get("category") not in chans:
         cat = req("POST", f"/guilds/{GUILD}/channels", {"name": "⟨⚔⟩ VERTEX CLASH", "type": 4, "position": 0}, "Vertex Clash")
         c["category"] = cat["id"]; print("категория создана")
