@@ -238,13 +238,45 @@ def main():
                         "allowed_mentions": {"users": miss}, "components": btn if i == len(parts) - 1 else []})
                 print(cl["name"], "— напомнил", len(miss))
         else:
-            out = ["# VertexClash: ник -> клан (a = %s, b = %s)" % (c["clans"]["a"]["name"], c["clans"]["b"]["name"])]
-            miss = {"a": 0, "b": 0}
+            con = sqlite3.connect(os.path.join(BASE, "vertex_clash.db"))
+            try: cand = dict(con.execute("select user, nick from cand").fetchall())
+            except Exception: cand = {}
+            con.close()
+            nick_by = {u: n for u, k, n in rows if n}
+            leaders = []
+            for k, cl in c["clans"].items():
+                for role in ("leader", "deputy"):
+                    u = cl.get(role)
+                    if u and (nick_by.get(u) or cand.get(u)):
+                        leaders.append((k, role, nick_by.get(u) or cand.get(u)))
+            out = ["# Состав кланов: ник -> a или b  (a = %s, b = %s)" % (c["clans"]["a"]["name"], c["clans"]["b"]["name"]),
+                   "# Собрано ботом из регистрации в Discord. После замены файла: /clash import", "members:"]
+            miss = {"a": [], "b": []}; cnt = {"a": 0, "b": 0}
             for u, k, n in rows:
-                if n: out.append(f"{n}: {k}")
-                else: miss[k] += 1
-            p = os.path.join(BASE, "teams.yml"); open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
-            print("\n".join(out)); print(f"\nсохранено в {p}. Без ника: {c['clans']['a']['name']} {miss['a']}, {c['clans']['b']['name']} {miss['b']}")
+                if n: out.append(f"  {n}: {k}"); cnt[k] += 1
+                else: miss[k].append(u)
+            out.append("leaders:")
+            for k, role, n in leaders:
+                if role == "leader": out.append(f"  - {n}")
+            txt = "\n".join(out) + "\n"
+            p = os.path.join(BASE, "teams.yml"); open(p, "w", encoding="utf-8").write(txt)
+            print(txt)
+            na, nb = c["clans"]["a"]["name"], c["clans"]["b"]["name"]
+            summary = (f"{na}: {cnt['a']} с ником, без ника {len(miss['a'])}\n{nb}: {cnt['b']} с ником, без ника {len(miss['b'])}\n"
+                       + "Лидеры: " + ", ".join(f"{n} ({c['clans'][k]['name']})" for k, r, n in leaders if r == "leader"))
+            print(summary)
+            if c.get("admin_channel"):
+                import uuid
+                b = uuid.uuid4().hex
+                payload = {"content": "**teams.yml для плагина VertexClash**\n" + summary +
+                           "\n\nПоложить в `plugins/VertexClash/teams.yml`, затем в игре `/clash import`."}
+                body = (f"--{b}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"
+                        + json.dumps(payload) + f"\r\n--{b}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"teams.yml\"\r\n"
+                        "Content-Type: text/plain\r\n\r\n").encode() + txt.encode() + f"\r\n--{b}--\r\n".encode()
+                r = urllib.request.Request(API + f"/channels/{c['admin_channel']}/messages", method="POST", data=body,
+                                           headers={"Authorization": "Bot " + TOK, "User-Agent": "VertexBot (clash, 1.0)",
+                                                    "Content-Type": "multipart/form-data; boundary=" + b})
+                urllib.request.urlopen(r).read(); print("файл отправлен в канал ников для админов")
     elif a[0] == "votes":
         import sqlite3
         con = sqlite3.connect(os.path.join(BASE, "vertex_clash.db"))
