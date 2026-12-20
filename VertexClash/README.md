@@ -11,6 +11,7 @@
 - **Случайные лидер и зам** в каждом клане на старте: `start.random-leaders` или `/clash option random-leaders on|off`.
 - **До 16 наборов** (`/clash kit набор <1-16>`), включаются в `kits.classes`. `kits.balanced: false` (`/clash option balanced off`) — каждому просто случайный набор, без уравнивания по кланам.
 - **Только записанные в teams.yml:** `/clash option auto-assign off` — на стрелу переносятся только те, кто в `teams.yml`, остальных не трогает.
+- **Свои наборы у каждой арены:** `/clash option per-arena-kits on` (или `kits.per-arena: true`). Наборы хранятся в `kits/<арена>.yml`; `/clash kit ...` правит наборы выбранной арены (`/clash arena select <имя>`). Новая арена начинает с копии общих наборов из `kits.yml`.
 - **Все переключатели:** `/clash option` — список с текущим состоянием, `/clash option <имя> on|off`.
 
 - **Исключение из стрелы:** `/clash kick <ник> [причина]`. Игрок перестаёт быть бойцом и сразу возвращается на SMP: на своё место, со своими вещами и в своём режиме игры. Вещи стрелы у него исчезают, скорборд стрелы убирается. Если он не в сети — всё вернётся при входе. Если он был последним живым в клане, победа засчитывается сопернику. Вернуть обратно в бой: `/clash revive <ник>`.
@@ -196,7 +197,7 @@ rare:
 | `/clash rename <a\|b> <название>` | переименовать клан |
 | `/clash start [арена]` | начать стрелу (на выбранной или указанной арене) |
 | `/clash arena [create\|select\|delete] <имя>` | арены: список, создать, выбрать, удалить |
-| `/clash option [имя] [on\|off]` | переключатели: random-leaders, auto-assign, random-kits, balanced, arena-restore, glow |
+| `/clash option [имя] [on\|off]` | переключатели: random-leaders, auto-assign, random-kits, balanced, per-arena-kits, arena-restore, glow |
 | `/clash stop` | остановить без победителя |
 | `/clash pause` / `/clash resume` | заморозить и продолжить (таймеры, граница, игроки) |
 | `/clash revive <ник>` | вернуть погибшего из-за бага на спавн клана с набором |
