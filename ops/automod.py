@@ -30,16 +30,15 @@ for r in rules:
     print(f"  {'ВКЛ ' if r['enabled'] else 'выкл'} · {r['name']} · {TYPES.get(r['trigger_type'], r['trigger_type'])}")
 staff = [x["id"] for x in req("GET", f"/guilds/{GUILD}/roles")
          if re.search(r"админ|модер|хелпер|куратор|создател|совладел|администрац|владел", x["name"], re.I) or (x.get("tags") or {}).get("bot_id")]
-MSG = "Реклама других серверов и ссылки-приглашения здесь запрещены."
+MSG = "Реклама других серверов здесь запрещена."
 block = lambda msg: {"type": 1, "metadata": {"custom_message": msg}}
 alert = {"type": 2, "metadata": {"channel_id": ALERT}}
 timeout = lambda s: {"type": 3, "metadata": {"duration_seconds": s}}
 WANT = [
-    {"name": "Vertex: чужие сервера и инвайты", "event_type": 1, "trigger_type": 1,
+    {"name": "Vertex · IP чужих серверов", "event_type": 1, "trigger_type": 1,
      "trigger_metadata": {
          "regex_patterns": [
              r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?\b",
-             r"(?:discord\.gg|discord(?:app)?\.com/invite|dsc\.gg)/[A-Za-z0-9-]+",
              r"\b(?:play|mc|join|server|srv|pvp|smp)\.[a-z0-9-]+\.[a-z]{2,}\b",
              r"\b[a-z0-9-]+\.[a-z]{2,}:\d{4,5}\b",
              r"(?:айпи|ip|адрес)\s*(?:сервера|серва)?\s*[:\-]?\s*[a-z0-9-]+\.[a-z]{2,}",
@@ -54,13 +53,18 @@ WANT = [
 ]
 if "apply" not in sys.argv:
     print("\nБудет добавлено/обновлено:")
-    for w in WANT: print("  •", w["name"])
+    have = {r["trigger_type"] for r in rules}
+    for w in WANT:
+        if not (w["trigger_type"] in (3, 5) and w["trigger_type"] in have): print("  •", w["name"])
     print("\nИсключения (их не трогает): роли администрации и боты —", len(staff), "ролей")
     print("Предпросмотр. Чтобы включить: automod apply"); sys.exit()
 by_name = {r["name"]: r for r in rules}
+have = {r["trigger_type"] for r in rules}
 for w in WANT:
+    if w["trigger_type"] in (3, 5) and w["trigger_type"] in have:
+        print("уже есть, не трогаю:", TYPES[w["trigger_type"]]); continue
     w["enabled"] = True
-    old = by_name.get(w["name"]) or next((r for r in rules if r["trigger_type"] == w["trigger_type"] and w["trigger_type"] in (3, 5)), None)
+    old = by_name.get(w["name"])
     try:
         if old:
             body = {k: v for k, v in w.items() if k not in ("trigger_type",)}
