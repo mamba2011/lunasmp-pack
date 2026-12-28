@@ -64,10 +64,14 @@ TEXT = """**Discord:**
   - За грубые оскорбления (пункт 2.7) теперь **мут на 1 час** вместо бана.
 
 @everyone"""
-if sys.argv[1:] != ["post"]: print(GAME + "\n\n" + TEXT + "\n\nЭто просмотр. Опубликовать: seasonpost post"); sys.exit()
+cmd = " ".join(sys.argv[1:])
+PARTS = {"post": [GAME, TEXT], "game": [GAME + "\n\n@everyone"], "discord": ["✏️ " + TEXT]}
+if cmd not in PARTS: print(GAME + "\n\n" + TEXT + "\n\nЭто просмотр. Опубликовать: seasonpost game (только игра) | discord (только Discord) | post (всё)"); sys.exit()
 me = req("GET", "/users/@me")["id"]
 ch = next(c for c in req("GET", f"/guilds/{GUILD}/channels") if c["type"] in (0, 5) and "changelog" in c["name"].lower())
-if any(m["author"]["id"] == me and "Обновление Vertex SMP:" in (m.get("content") or "") for m in req("GET", f"/channels/{ch['id']}/messages?limit=20")): sys.exit("Этот пост уже опубликован")
-req("POST", f"/channels/{ch['id']}/messages", {"content": GAME, "allowed_mentions": {"parse": []}})
-req("POST", f"/channels/{ch['id']}/messages", {"content": TEXT, "allowed_mentions": {"parse": ["everyone"]}})
-print("ГОТОВО: новый пост с @everyone в", ch["name"])
+old = [m.get("content") or "" for m in req("GET", f"/channels/{ch['id']}/messages?limit=20")]
+for mark, name in (("Новый сезон Strength:", "про игру"), ("Анкеты в команду:", "про Discord")):
+    if any(mark in t for t in old) and any(mark in t for t in PARTS[cmd]): sys.exit(f"Пост {name} уже есть в changelog, второй раз не публикую")
+for t in PARTS[cmd]:
+    req("POST", f"/channels/{ch['id']}/messages", {"content": t, "allowed_mentions": {"parse": ["everyone"] if "@everyone" in t else []}})
+print("ГОТОВО: опубликовано в", ch["name"])
