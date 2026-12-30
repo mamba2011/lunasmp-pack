@@ -21,10 +21,11 @@ def req(method, path, body=None):
         except urllib.error.HTTPError as e:
             if e.code == 429: time.sleep(2); continue
             raise
+CMDS = ["ban", "tempban", "unban", "pardon", "mute", "tempmute", "unmute", "kick", "list"]      # только это работает из Discord
 def fill(t, con, chat):
     for k, v in {"BotToken": '"СЮДА_ТОКЕН_БОТА_VertexCMD"', "Channels": '{"global": "%s"}' % (chat or "000000000000000000"), "DiscordConsoleChannelId": f'"{con}"',
                  "DiscordInviteLink": '"https://discord.gg/5NVH8aqZG"', "DiscordGameStatus": '["playing vertex-smp.ru"]',
-                 "DiscordConsoleChannelBlacklistActsAsWhitelist": "true", "DiscordConsoleChannelBlacklistedCommands": "[]", "MinecraftDiscordAccountLinkedRoleNameToAddUserTo": '""'}.items():
+                 "DiscordConsoleChannelBlacklistActsAsWhitelist": "true", "DiscordConsoleChannelBlacklistedCommands": json.dumps(CMDS), "MinecraftDiscordAccountLinkedRoleNameToAddUserTo": '""'}.items():
         t, n = re.subn(rf"^{k}:.*$", lambda m: f"{k}: {v}", t, flags=re.M)
         if n != 1: sys.exit(f"В шаблоне DiscordSRV не нашёл строку {k}, файл не сделал")
     return t
@@ -36,6 +37,8 @@ def main():
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n" + json.dumps({"content": "Готовый config.yml для DiscordSRV. Осталось вписать токен бота."}) +
             f"\r\n--{b}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"config.yml\"\r\nContent-Type: text/yaml\r\n\r\n" + text + f"\r\n--{b}--\r\n").encode()
     urllib.request.urlopen(urllib.request.Request(f"{API}/channels/{con['id']}/messages", body, {"Authorization": "Bot " + token(), "User-Agent": "VertexBot (dsrvconf, 1.0)", "Content-Type": f"multipart/form-data; boundary={b}"})).close()
+    see = {"allow": str(1 << 10 | 1 << 11 | 1 << 16), "deny": "0"}      # писать могут только Mambyx и Создатель
+    for i, t in (("1198252682385838220", 1), ("1485727606861988000", 0)): req("PUT", f"/channels/{con['id']}/permissions/{i}", {"type": t, **see})
     print("Консоль:", con["name"], con["id"]); print("Чат игры:", f"{chat['name']} {chat['id']}" if chat else "канала нет, пересылка чата выключена")
-    print("ГОТОВО: config.yml лежит в канале", con["name"])
+    print("Команды из Discord:", ", ".join(CMDS)); print("ГОТОВО: config.yml лежит в канале", con["name"])
 main()

@@ -37,7 +37,7 @@ def main():
     two = lambda w: [A(ME, w, 1), A(CREATOR, w)]
     PLAN = [("support-чат", "💬", staff, "Общение команды Discord Support", two(1) + [A(head["id"], 1), A(sup["id"], 1)]),
             ("support-объявления", "📌", staff, "Важное для Discord Support. Пишут Head, Создатель и Mambyx", two(1) + [A(head["id"], 1), A(sup["id"], 0)]),
-            ("консоль", "🖥️", logs, "Консоль сервера, только чтение. Видят Создатель и Mambyx", two(0)),
+            ("консоль", "🖥️", logs, "Консоль сервера. Видят Создатель и Mambyx", two(1)),
             ("родительский-контроль", "🔒", logs, "Видят только Создатель и Mambyx", two(1))]
     ids = {}
     for name, em, cat, topic, ow in PLAN:
