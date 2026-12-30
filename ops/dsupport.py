@@ -53,6 +53,14 @@ def main():
     n = [x for x in req("GET", f"/guilds/{GUILD}/channels") if x["name"].startswith("ticket-") and "Обращение #" in (x.get("topic") or "")]
     print(f"Открытых обращений: {len(n)}, из них анкет (Support их не увидит): {sum('Анкета' in x['topic'] for x in n)}")
     if cmd not in ("apply", "off"): print("\nЭто просмотр, ничего не изменено. Включить: dsupport apply"); return
+    if cmd == "apply":                                  # права — первым делом, от тикетов не зависят
+        for r in (head, sup):
+            try: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(want)})
+            except urllib.error.HTTPError as e: print(f"  права «{r['name']}» НЕ ПОСТАВИЛИСЬ: {e.code} {e.read()[:200].decode(errors='replace')}")
+        now = {r["id"]: int(r["permissions"]) for r in req("GET", f"/guilds/{GUILD}/roles")}
+        print("\nПрава сейчас (прочитал из Discord):")
+        for r in (head, sup): print(f"  {r['name']}: " + (", ".join(n for b, n in ((TIMEOUT, "Time out members"), (DELETE, "Manage Messages")) if now[r["id"]] & b) or "ПУСТО"))
+        print("\nТеперь доступ к обращениям:")
     old = json.dumps(c); shutil.copy2(CFG, CFG + ".before-dsupport"); edit(c, head["id"], sup["id"], cmd == "apply"); save(c)
     if cmd == "off":
         for x in n:
@@ -61,14 +69,12 @@ def main():
         for r in (head, sup): req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": "0"})
         restart(); print("ГОТОВО: доступ убран"); return
     if not c.get("ticket_ai", {}).get("enabled"):
-        save(json.loads(old)); sys.exit("ИИ в обращениях выключен, а доступ выдаёт он. Сначала: ticketai apply old. Ничего не изменил")
+        save(json.loads(old)); sys.exit("ИИ в обращениях выключен, а доступ выдаёт он. Сначала: ticketai apply old. Права ролей выше уже поставлены")
     code = urllib.request.urlopen(f"{RAW}?{int(time.time())}").read()
-    if b"support_access" not in code: save(json.loads(old)); sys.exit("GitHub ещё отдаёт старую версию, ничего не изменил. Повтори через 5 минут")
+    if b"support_access" not in code: save(json.loads(old)); sys.exit("GitHub ещё отдаёт старую версию, доступ к обращениям не менял. Повтори через 5 минут")
     with tempfile.NamedTemporaryFile("wb", suffix=".py", delete=False) as f: f.write(code)
     r = subprocess.run([sys.executable, f.name, "apply", "keep"], cwd=BASE, capture_output=True, text=True); os.unlink(f.name)
     if r.returncode or "ГОТОВО" not in r.stdout:
-        save(json.loads(old)); restart(); sys.exit("Не вышло обновить ИИ, вернул как было:\n" + (r.stdout + r.stderr)[-1200:])
-    for r in (head, sup):
-        if int(r["permissions"]) != want: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(want)})
-    print("\nГОТОВО. Бот открывает обращения для Support, это займёт минуту-две."); print("Забирают:", show(c["staff_watch"]["staff_role_ids"])); print("Закрывают:", show(c["support"]["senior_role_ids"]))
+        save(json.loads(old)); restart(); sys.exit("Права ролей поставлены, а доступ к обращениям не вышел, пришли это Клоду:\n" + (r.stdout + r.stderr)[-1200:])
+    print("ГОТОВО. Бот открывает обращения для Support, это займёт минуту-две."); print("Забирают:", show(c["staff_watch"]["staff_role_ids"])); print("Закрывают:", show(c["support"]["senior_role_ids"]))
 if __name__ == "__main__": main()
