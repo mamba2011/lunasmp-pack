@@ -1,7 +1,8 @@
 # Права Discord Support и Head Discord Support.
 # dsupport — показать; dsupport apply — открыть доступ к обращениям, ИИ зовёт их первыми, и поставить права; dsupport off — убрать
 # dsupport compare — сравнить права с Админом, ничего не менять
-# dsupport rights  — дать всё, что есть у Админа (кроме опасных), и немного сверху; dsupport rights full — вместе с опасными
+# dsupport rights  — как у Админа и немного сверху; кик, бан и @everyone только у Head, у Support, Админа и всех ролей ниже убрать
+# dsupport rights back — вернуть ролям прежние права
 # dsupport channels — открыть те же каналы, что Админу, с теми же правами (кроме раздела обращений); dsupport channels off — закрыть обратно
 import json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 GUILD = "1485717760544870484"; API = "https://discord.com/api/v10"; BASE = os.path.expanduser("~/apps/lunasmp-bot"); CFG = os.path.join(BASE, "config.json")
@@ -11,9 +12,8 @@ P = {0: "Create Invite", 1: "Kick Members", 2: "Ban Members", 3: "Administrator"
 DANGER = sum(1 << b for b in (3, 4, 5, 28, 29))                    # с ними можно снести или захватить сервер
 PLUS = sum(1 << b for b in (7, 13, 22, 23, 24, 27, 34, 40))       # чуть больше: журнал аудита, модерация чатов, веток и голосовых
 def words(v): return ", ".join(P.get(b, f"право №{b}") for b in range(64) if v >> b & 1) or "нет"
-def target(roles, full):
-    a = int(next(r for r in roles if r["id"] == ADMIN)["permissions"])
-    return (a if full else a & ~DANGER) | PLUS
+HEAD_ONLY = 1 << 1 | 1 << 2 | 1 << 17                               # кик, бан, @everyone
+RBAK = os.path.join(BASE, "data", "dsupport_rights_backup.json")
 def compare(roles, head, sup):
     a = int(next(r for r in roles if r["id"] == ADMIN)["permissions"]); chans = req("GET", f"/guilds/{GUILD}/channels")
     print("\nУ Админа:", words(a))
@@ -34,22 +34,50 @@ def channels(head, sup, off):
             if off:
                 if r["id"] in ow: req("DELETE", f"/channels/{c['id']}/permissions/{r['id']}"); done.append(r)
                 continue
-            body = {"type": 0, "allow": str(int(a["allow"]) & ~DANGER), "deny": a["deny"]}; was = ow.get(r["id"])
+            body = {"type": 0, "allow": str(int(a["allow"]) & ~DANGER & ~(0 if r is head else HEAD_ONLY)), "deny": a["deny"]}; was = ow.get(r["id"])
             if was and was["allow"] == body["allow"] and was["deny"] == body["deny"]: continue
             try: req("PUT", f"/channels/{c['id']}/permissions/{r['id']}", body); done.append(r)
             except urllib.error.HTTPError as e: print(f"  {c['name']}: не вышло ({e.code})")
         if done: n += 1; print(f"  {'закрыт' if off else 'как у Админа'}: {c['name']}" + ("" if off else f" · можно: {words(int(a['allow']) & ~DANGER)}"))
     print(f"ГОТОВО, каналов и разделов: {n}")
-def rights(roles, head, sup, full):
-    want = target(roles, full)
-    for r in (head, sup):
-        try: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(want)})
-        except urllib.error.HTTPError as e: print(f"  права «{r['name']}» НЕ ПОСТАВИЛИСЬ: {e.code} {e.read()[:200].decode(errors='replace')}")
-    now = req("GET", f"/guilds/{GUILD}/roles"); a = int(next(r for r in now if r["id"] == ADMIN)["permissions"])
-    print("\nПрава сейчас (прочитал из Discord):")
+def put(r, v):
+    try: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(v)}); return True
+    except urllib.error.HTTPError as e: print(f"  «{r['name']}» НЕ ВЫШЛО: {e.code} {e.read()[:150].decode(errors='replace')}"); return False
+def rights(roles, head, sup):
+    try: bak = json.load(open(RBAK, encoding="utf-8"))
+    except (OSError, ValueError): bak = {"roles": {}, "chans": []}
+    a = int(next(r for r in roles if r["id"] == ADMIN)["permissions"]) & ~DANGER
+    low = [r for r in roles if r["position"] < head["position"] and r["id"] not in (head["id"], sup["id"]) and not r.get("managed")]
+    chans = [(c, x) for c in req("GET", f"/guilds/{GUILD}/channels") for x in c.get("permission_overwrites", []) if x["id"] in {r["id"] for r in low} | {sup["id"]} and int(x["allow"]) & HEAD_ONLY]
+    for r in low + [head, sup]: bak["roles"].setdefault(r["id"], r["permissions"])
+    for c, x in chans:
+        if not any(y[0] == c["id"] and y[1]["id"] == x["id"] for y in bak["chans"]): bak["chans"].append([c["id"], x])
+    with open(RBAK, "w", encoding="utf-8") as f: json.dump(bak, f)
+    put(head, a | PLUS | HEAD_ONLY); put(sup, (a | PLUS) & ~HEAD_ONLY)
+    print("\nУбираю кик, бан и @everyone:")
+    for r in low:
+        v = int(r["permissions"])
+        if v & 1 << 3: print(f"  ВНИМАНИЕ: у «{r['name']}» право Administrator, оно включает всё. Сними его вручную, если не нужно")
+        if v & HEAD_ONLY and put(r, v & ~HEAD_ONLY): print(f"  {r['name']}: убрал {words(v & HEAD_ONLY)}")
+    for c, x in chans:
+        try: req("PUT", f"/channels/{c['id']}/permissions/{x['id']}", {"type": x["type"], "allow": str(int(x["allow"]) & ~HEAD_ONLY), "deny": x["deny"]}); print(f"  в канале {c['name']}: убрал {words(int(x['allow']) & HEAD_ONLY)}")
+        except urllib.error.HTTPError as e: print(f"  канал {c['name']}: не вышло ({e.code})")
+    now = sorted(req("GET", f"/guilds/{GUILD}/roles"), key=lambda r: -r["position"]); av = int(next(r for r in now if r["id"] == ADMIN)["permissions"])
+    print("\nКто теперь может кикать, банить или тегать everyone (прочитал из Discord):")
     for r in now:
-        if r["id"] in (head["id"], sup["id"]):
-            s = int(r["permissions"]); print(f"  {r['name']}: {words(s)}\n    больше, чем у Админа: {words(s & ~a)}\n    меньше, чем у Админа: {words(a & ~s)}")
+        v = int(r["permissions"])
+        if v & (HEAD_ONLY | 1 << 3): print(f"  {r['name']}: " + (words(v & HEAD_ONLY) if not v & 1 << 3 else "всё (Administrator)") + (" · бот" if r.get("managed") else ""))
+    for r in now:
+        if r["id"] in (head["id"], sup["id"]): v = int(r["permissions"]); print(f"\n{r['name']}\n  больше, чем у Админа: {words(v & ~av)}\n  меньше, чем у Админа: {words(av & ~v)}")
+def rights_back(roles):
+    if not os.path.exists(RBAK): sys.exit("Копии прав нет, возвращать нечего")
+    bak = json.load(open(RBAK, encoding="utf-8")); names = {r["id"]: r for r in roles}
+    for i, v in bak["roles"].items():
+        if i in names and names[i]["permissions"] != v and put(names[i], int(v)): print("  вернул права:", names[i]["name"])
+    for c, x in bak["chans"]:
+        try: req("PUT", f"/channels/{c}/permissions/{x['id']}", {"type": x["type"], "allow": x["allow"], "deny": x["deny"]})
+        except urllib.error.HTTPError: pass
+    os.rename(RBAK, RBAK + ".used")
 def token():
     for k in ("DISCORD_TOKEN", "BOT_TOKEN", "TOKEN"):
         if os.environ.get(k): return os.environ[k]
@@ -93,12 +121,12 @@ def main():
     print("Забирают обращения:", show(sw.get("staff_role_ids"))); print("Закрывают обращения:", show(s.get("senior_role_ids") or sw.get("senior_role_ids")))
     if cmd == "compare": compare(roles, head, sup); print("\nЭто сравнение, ничего не изменено. Дать права: dsupport rights"); return
     if cmd == "channels": print(); channels(head, sup, "off" in sys.argv[2:]); return
-    if cmd == "rights": rights(roles, head, sup, "full" in sys.argv); print("ГОТОВО"); return
+    if cmd == "rights": rights_back(roles) if "back" in sys.argv[2:] else rights(roles, head, sup); print("\nГОТОВО"); return
     n = [x for x in req("GET", f"/guilds/{GUILD}/channels") if x["name"].startswith("ticket-") and "Обращение #" in (x.get("topic") or "")]
     print(f"Открытых обращений: {len(n)}, из них анкет (Support их не увидит): {sum('Анкета' in x['topic'] for x in n)}")
     if cmd not in ("apply", "off"): print("\nЭто просмотр, ничего не изменено. Включить: dsupport apply"); return
     if cmd == "apply":                                  # права — первым делом, от тикетов не зависят
-        rights(roles, head, sup, "full" in sys.argv)
+        rights(roles, head, sup)
         print("\nТеперь доступ к обращениям:")
     old = json.dumps(c); shutil.copy2(CFG, CFG + ".before-dsupport"); edit(c, head["id"], sup["id"], cmd == "apply"); save(c)
     if cmd == "off":
