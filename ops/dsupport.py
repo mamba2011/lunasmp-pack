@@ -1,8 +1,10 @@
 # Права Discord Support и Head Discord Support.
-# dsupport — показать; dsupport apply — открыть доступ к обращениям, ИИ зовёт их первыми; dsupport off — убрать
+# Общие права на сервере: тайм-аут (следят за чатами); с «delete» ещё и удаление сообщений.
+# dsupport — показать; dsupport apply [delete] — открыть доступ к обращениям, ИИ зовёт их первыми; dsupport off — убрать
 import json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 GUILD = "1485717760544870484"; API = "https://discord.com/api/v10"; BASE = os.path.expanduser("~/apps/lunasmp-bot"); CFG = os.path.join(BASE, "config.json")
 RAW = "https://raw.githubusercontent.com/mamba2011/lunasmp-pack/main/ops/ticketai.py"
+TIMEOUT, DELETE = 1 << 40, 1 << 13
 def token():
     for k in ("DISCORD_TOKEN", "BOT_TOKEN", "TOKEN"):
         if os.environ.get(k): return os.environ[k]
@@ -44,8 +46,10 @@ def main():
     show = lambda l: ", ".join(names.get(str(x), str(x)) for x in l or []) or "—"
     print("Роли:", head["name"], "|", sup["name"]); s, sw = c.get("support", {}), c.get("staff_watch", {})
     print("Забирают обращения:", show(sw.get("staff_role_ids"))); print("Закрывают обращения:", show(s.get("senior_role_ids") or sw.get("senior_role_ids")))
+    want = 0 if cmd == "off" else TIMEOUT | (DELETE if "delete" in sys.argv else 0)
+    print("Общие права обеих ролей:", "без прав" if not want else "тайм-аут" + (" и удаление сообщений" if want & DELETE else ""))
     for r in (head, sup):
-        if int(r["permissions"]): print(f"  у «{r['name']}» есть общие права на сервере ({r['permissions']}), " + ("убираю" if cmd == "apply" else "уберу"))
+        if int(r["permissions"]) & ~want: print(f"  у «{r['name']}» есть лишние права ({int(r['permissions']) & ~want}), " + ("уберу" if cmd == "show" else "убираю"))
     n = [x for x in req("GET", f"/guilds/{GUILD}/channels") if x["name"].startswith("ticket-") and "Обращение #" in (x.get("topic") or "")]
     print(f"Открытых обращений: {len(n)}, из них анкет (Support их не увидит): {sum('Анкета' in x['topic'] for x in n)}")
     if cmd not in ("apply", "off"): print("\nЭто просмотр, ничего не изменено. Включить: dsupport apply"); return
@@ -54,9 +58,8 @@ def main():
         for x in n:
             for r in (head, sup):
                 if any(o["id"] == r["id"] for o in x.get("permission_overwrites", [])): req("DELETE", f"/channels/{x['id']}/permissions/{r['id']}")
+        for r in (head, sup): req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": "0"})
         restart(); print("ГОТОВО: доступ убран"); return
-    for r in (head, sup):
-        if int(r["permissions"]): req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": "0"})
     if not c.get("ticket_ai", {}).get("enabled"):
         save(json.loads(old)); sys.exit("ИИ в обращениях выключен, а доступ выдаёт он. Сначала: ticketai apply old. Ничего не изменил")
     code = urllib.request.urlopen(f"{RAW}?{int(time.time())}").read()
@@ -65,5 +68,7 @@ def main():
     r = subprocess.run([sys.executable, f.name, "apply", "keep"], cwd=BASE, capture_output=True, text=True); os.unlink(f.name)
     if r.returncode or "ГОТОВО" not in r.stdout:
         save(json.loads(old)); restart(); sys.exit("Не вышло обновить ИИ, вернул как было:\n" + (r.stdout + r.stderr)[-1200:])
+    for r in (head, sup):
+        if int(r["permissions"]) != want: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(want)})
     print("\nГОТОВО. Бот открывает обращения для Support, это займёт минуту-две."); print("Забирают:", show(c["staff_watch"]["staff_role_ids"])); print("Закрывают:", show(c["support"]["senior_role_ids"]))
 if __name__ == "__main__": main()
