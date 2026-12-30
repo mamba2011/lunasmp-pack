@@ -70,7 +70,8 @@ def main():
         restart(); print("ГОТОВО: доступ убран"); return
     if not c.get("ticket_ai", {}).get("enabled"):
         save(json.loads(old)); sys.exit("ИИ в обращениях выключен, а доступ выдаёт он. Сначала: ticketai apply old. Права ролей выше уже поставлены")
-    code = urllib.request.urlopen(f"{RAW}?{int(time.time())}").read()
+    try: code = urllib.request.urlopen(urllib.request.Request("https://api.github.com/repos/mamba2011/lunasmp-pack/contents/ops/ticketai.py?ref=main", headers={"Accept": "application/vnd.github.raw+json", "User-Agent": "vx"})).read()
+    except OSError: code = urllib.request.urlopen(f"{RAW}?{int(time.time())}").read()
     if b"support_access" not in code: save(json.loads(old)); sys.exit("GitHub ещё отдаёт старую версию, доступ к обращениям не менял. Повтори через 5 минут")
     with tempfile.NamedTemporaryFile("wb", suffix=".py", delete=False) as f: f.write(code)
     r = subprocess.run([sys.executable, f.name, "apply", "keep"], cwd=BASE, capture_output=True, text=True); os.unlink(f.name)
