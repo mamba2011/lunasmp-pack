@@ -1,10 +1,37 @@
 # Права Discord Support и Head Discord Support.
-# Общие права на сервере: тайм-аут (следят за чатами); с «delete» ещё и удаление сообщений.
-# dsupport — показать; dsupport apply [delete] — открыть доступ к обращениям, ИИ зовёт их первыми; dsupport off — убрать
+# dsupport — показать; dsupport apply — открыть доступ к обращениям, ИИ зовёт их первыми, и поставить права; dsupport off — убрать
+# dsupport compare — сравнить права с Админом, ничего не менять
+# dsupport rights  — дать всё, что есть у Админа (кроме опасных), и немного сверху; dsupport rights full — вместе с опасными
 import json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 GUILD = "1485717760544870484"; API = "https://discord.com/api/v10"; BASE = os.path.expanduser("~/apps/lunasmp-bot"); CFG = os.path.join(BASE, "config.json")
 RAW = "https://raw.githubusercontent.com/mamba2011/lunasmp-pack/main/ops/ticketai.py"
-TIMEOUT, DELETE = 1 << 40, 1 << 13
+ADMIN = "1485728166554239149"
+P = {0: "Create Invite", 1: "Kick Members", 2: "Ban Members", 3: "Administrator", 4: "Manage Channels", 5: "Manage Server", 6: "Add Reactions", 7: "View Audit Log", 8: "Priority Speaker", 9: "Video", 10: "View Channels", 11: "Send Messages", 12: "Send TTS", 13: "Manage Messages", 14: "Embed Links", 15: "Attach Files", 16: "Read Message History", 17: "Mention Everyone", 18: "External Emoji", 19: "View Server Insights", 20: "Connect", 21: "Speak", 22: "Mute Members", 23: "Deafen Members", 24: "Move Members", 25: "Use Voice Activity", 26: "Change Nickname", 27: "Manage Nicknames", 28: "Manage Roles", 29: "Manage Webhooks", 30: "Manage Expressions", 31: "Application Commands", 32: "Request to Speak", 33: "Manage Events", 34: "Manage Threads", 35: "Create Public Threads", 36: "Create Private Threads", 37: "External Stickers", 38: "Send in Threads", 39: "Activities", 40: "Time out members", 41: "View Monetization", 42: "Soundboard", 43: "Create Expressions", 44: "Create Events", 45: "External Sounds", 46: "Voice Messages", 49: "Polls", 50: "External Apps"}
+DANGER = sum(1 << b for b in (3, 4, 5, 28, 29))                    # с ними можно снести или захватить сервер
+PLUS = sum(1 << b for b in (7, 13, 22, 23, 24, 27, 34, 40))       # чуть больше: журнал аудита, модерация чатов, веток и голосовых
+def words(v): return ", ".join(P.get(b, f"право №{b}") for b in range(64) if v >> b & 1) or "нет"
+def target(roles, full):
+    a = int(next(r for r in roles if r["id"] == ADMIN)["permissions"])
+    return (a if full else a & ~DANGER) | PLUS
+def compare(roles, head, sup):
+    a = int(next(r for r in roles if r["id"] == ADMIN)["permissions"]); chans = req("GET", f"/guilds/{GUILD}/channels")
+    print("\nУ Админа:", words(a))
+    for r in (head, sup):
+        s = int(r["permissions"]); print(f"\n{r['name']}: {words(s)}\n  нет, а у Админа есть: {words(a & ~s)}\n  есть, а у Админа нет: {words(s & ~a)}")
+    if a & DANGER: print("\nОпасные права Админа, их Support сам не получит:", words(a & DANGER))
+    see = lambda c, i: any(o["id"] == i and int(o["allow"]) >> 10 & 1 for o in c.get("permission_overwrites", []))
+    miss = [c["name"] for c in chans if see(c, ADMIN) and not see(c, sup["id"]) and not re.match(r"(ticket|closed)-", c["name"])]
+    print("\nКаналы и разделы, открытые Админу отдельно, а Support нет:", ", ".join(miss) or "нет")
+def rights(roles, head, sup, full):
+    want = target(roles, full)
+    for r in (head, sup):
+        try: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(want)})
+        except urllib.error.HTTPError as e: print(f"  права «{r['name']}» НЕ ПОСТАВИЛИСЬ: {e.code} {e.read()[:200].decode(errors='replace')}")
+    now = req("GET", f"/guilds/{GUILD}/roles"); a = int(next(r for r in now if r["id"] == ADMIN)["permissions"])
+    print("\nПрава сейчас (прочитал из Discord):")
+    for r in now:
+        if r["id"] in (head["id"], sup["id"]):
+            s = int(r["permissions"]); print(f"  {r['name']}: {words(s)}\n    больше, чем у Админа: {words(s & ~a)}\n    меньше, чем у Админа: {words(a & ~s)}")
 def token():
     for k in ("DISCORD_TOKEN", "BOT_TOKEN", "TOKEN"):
         if os.environ.get(k): return os.environ[k]
@@ -46,20 +73,13 @@ def main():
     show = lambda l: ", ".join(names.get(str(x), str(x)) for x in l or []) or "—"
     print("Роли:", head["name"], "|", sup["name"]); s, sw = c.get("support", {}), c.get("staff_watch", {})
     print("Забирают обращения:", show(sw.get("staff_role_ids"))); print("Закрывают обращения:", show(s.get("senior_role_ids") or sw.get("senior_role_ids")))
-    want = 0 if cmd == "off" else TIMEOUT | (DELETE if "delete" in sys.argv else 0)
-    print("Общие права обеих ролей:", "без прав" if not want else "тайм-аут" + (" и удаление сообщений" if want & DELETE else ""))
-    for r in (head, sup):
-        if int(r["permissions"]) & ~want: print(f"  у «{r['name']}» есть лишние права ({int(r['permissions']) & ~want}), " + ("уберу" if cmd == "show" else "убираю"))
+    if cmd == "compare": compare(roles, head, sup); print("\nЭто сравнение, ничего не изменено. Дать права: dsupport rights"); return
+    if cmd == "rights": rights(roles, head, sup, "full" in sys.argv); print("ГОТОВО"); return
     n = [x for x in req("GET", f"/guilds/{GUILD}/channels") if x["name"].startswith("ticket-") and "Обращение #" in (x.get("topic") or "")]
     print(f"Открытых обращений: {len(n)}, из них анкет (Support их не увидит): {sum('Анкета' in x['topic'] for x in n)}")
     if cmd not in ("apply", "off"): print("\nЭто просмотр, ничего не изменено. Включить: dsupport apply"); return
     if cmd == "apply":                                  # права — первым делом, от тикетов не зависят
-        for r in (head, sup):
-            try: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"permissions": str(want)})
-            except urllib.error.HTTPError as e: print(f"  права «{r['name']}» НЕ ПОСТАВИЛИСЬ: {e.code} {e.read()[:200].decode(errors='replace')}")
-        now = {r["id"]: int(r["permissions"]) for r in req("GET", f"/guilds/{GUILD}/roles")}
-        print("\nПрава сейчас (прочитал из Discord):")
-        for r in (head, sup): print(f"  {r['name']}: " + (", ".join(n for b, n in ((TIMEOUT, "Time out members"), (DELETE, "Manage Messages")) if now[r["id"]] & b) or "ПУСТО"))
+        rights(roles, head, sup, "full" in sys.argv)
         print("\nТеперь доступ к обращениям:")
     old = json.dumps(c); shutil.copy2(CFG, CFG + ".before-dsupport"); edit(c, head["id"], sup["id"], cmd == "apply"); save(c)
     if cmd == "off":
