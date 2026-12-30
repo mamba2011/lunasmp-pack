@@ -25,9 +25,12 @@ def req(method, path, body=None):
             if e.code == 429: time.sleep(float(json.loads(t or b"{}").get("retry_after", 2)) + .3); continue
             raise RuntimeError(f"{e.code} {t[:250].decode(errors='replace')}")
     raise RuntimeError("Discord просит подождать, повтори позже")
-EMOJI = {"coowner": "🟣", "curator": "🩷", "admin": "🟠", "mod": "🩵", "helper": "🟪"}   # значок в названии под новый цвет
-EM = r"^(\W*?)([\u2700-\u2767\u2776-\u27bf\u2600-\u26ff\u2b00-\u2bff\U0001F000-\U0001FAFF\ufe0f\u200d]+)(\W*)"
-def rename(k, name): return re.sub(EM, lambda m: m[1] + EMOJI[k] + m[3], name) if k in EMOJI else name
+EM = r"[\u2600-\u2767\u2776-\u27bf\u2b00-\u2bff\U0001F000-\U0001FAFF]"
+def clean(name):
+    """«⟨🟠⟩-Админ» → «Админ»; если после значка нет слова (роль «?»), не трогаем."""
+    m = re.match(r"^\W+(?=\w)", name)
+    return name[m.end():] if m and re.search(EM, m[0]) else name
+def snap(r): return {"name": r["name"], "colors": r.get("colors") or {"primary_color": r["color"], "secondary_color": None, "tertiary_color": None}, "emoji": r.get("unicode_emoji"), "icon": icon_now(r)}
 def icon_now(r):
     if not r.get("icon"): return None
     q = urllib.request.Request(f"https://cdn.discordapp.com/role-icons/{r['id']}/{r['icon']}.png?size=128", headers={"User-Agent": "VertexBot (rolestyle, 1.0)"})
@@ -55,7 +58,7 @@ def main():
     print(f"\nРоли (сейчас сверху вниз):")
     for r in sorted(roles, key=lambda r: -r["position"]):
         k = next((x for x in ROLES if (f := find(roles, x[0], x[1])) and f["id"] == r["id"]), None)
-        if k: print(f"  {r['name']}" + ("" if r["position"] < top else "  ВЫШЕ РОЛИ БОТА, бот её не изменит"))
+        if k or clean(r["name"]) != r["name"] and r["id"] != GUILD: print(f"  {r['name']}" + (f" → {clean(r['name'])}" if clean(r["name"]) != r["name"] else "") + ("" if r["position"] < top else "  ВЫШЕ РОЛИ БОТА, бот её не изменит"))
     for k, n in NEW.items():
         if not find(roles, k, ""): print(f"  + {n}: будет создана над «{adm['name']}», без прав на сервере")
     if cmd != "apply": print("\nЭто просмотр, ничего не изменено. Поставить: rolestyle apply"); return
@@ -64,8 +67,12 @@ def main():
     for k, rid, n, a, b, png in ROLES:
         r = find(roles, k, rid)
         if r and r["id"] not in bak and k not in NEW:
-            try: bak[r["id"]] = {"name": r["name"], "colors": r.get("colors") or {"primary_color": r["color"], "secondary_color": None, "tertiary_color": None}, "emoji": r.get("unicode_emoji"), "icon": icon_now(r)}
+            try: bak[r["id"]] = snap(r)
             except OSError as e: sys.exit(f"Не смог сохранить прежний значок «{r['name']}» ({e}), ничего не меняю")
+    ours = {f["id"] for x in ROLES if (f := find(roles, x[0], x[1]))}; other = [r for r in roles if r["id"] not in ours and r["id"] != GUILD and clean(r["name"]) != r["name"]]
+    for r in other:
+        try: bak.setdefault(r["id"], snap(r))
+        except OSError as e: sys.exit(f"Не смог сохранить «{r['name']}» ({e}), ничего не меняю")
     with open(BAK, "w", encoding="utf-8") as f: json.dump(bak, f, ensure_ascii=False)
     print("\n== Делаю =="); bad = []
     for k, rid, n, a, b, png in ROLES:
@@ -75,13 +82,15 @@ def main():
         if ico: body.update(icon="data:image/png;base64," + png, unicode_emoji=None)
         try:
             if r:
-                if (nn := rename(k, r["name"])) != r["name"]: body["name"] = nn
+                if (nn := clean(r["name"])) != r["name"]: body["name"] = nn
                 req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", body); print("  готово:", nn)
             elif k in NEW:
-                m = re.match(EM, adm["name"])
-                r = req("POST", f"/guilds/{GUILD}/roles", dict(body, name=(f"{m[1]}🎧{m[3]}" if m else "") + NEW[k], permissions="0", hoist=True, mentionable=False)); print("  создана:", r["name"])
+                r = req("POST", f"/guilds/{GUILD}/roles", dict(body, name=NEW[k], permissions="0", hoist=True, mentionable=False)); print("  создана:", r["name"])
             else: print("  нет такой роли:", n)
         except RuntimeError as e: bad.append(n); print(f"  НЕ ВЫШЛО {n}: " + ("роль бота ниже этой" if "50013" in str(e) else str(e)))
+    for r in other:
+        try: req("PATCH", f"/guilds/{GUILD}/roles/{r['id']}", {"name": clean(r["name"])}); print("  название:", r["name"], "→", clean(r["name"]))
+        except RuntimeError as e: bad.append(clean(r["name"])); print(f"  НЕ ВЫШЛО {r['name']}: " + ("роль бота ниже этой" if "50013" in str(e) else str(e)))
     roles = req("GET", f"/guilds/{GUILD}/roles"); new = [x for k in ("support", "headsupport") if (x := find(roles, k, ""))]
     order = [r for r in sorted(roles, key=lambda r: (r["position"], -int(r["id"]))) if r not in new]
     i = next(i for i, r in enumerate(order) if r["id"] == ADMIN) + 1; order[i:i] = new
