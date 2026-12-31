@@ -1,5 +1,5 @@
 # Объявления через проверку: кнопка -> форма (фото обязательно) -> Mambyx в личке одобряет или отклоняет -> автор отправляет сам, канал открыт ему на 10 минут.
-# photonews - включить; photonews off - вернуть как было
+# photonews - включить; photonews off - вернуть как было и удалить канал с кнопкой
 import json, os, re, shutil, subprocess, sys, time, urllib.request, urllib.error
 BASE = os.path.expanduser("~/apps/lunasmp-bot"); PKG = os.path.join(BASE, "lunasmp"); CFGP = os.path.join(BASE, "config.json"); GUILD = "1485717760544870484"; API = "https://discord.com/api/v10"
 CHAN = "1504506223243038883"
@@ -41,7 +41,12 @@ if cmd == "off":
             if x["id"] not in old: req("DELETE", f"/channels/{CHAN}/permissions/{x['id']}")
         for x in old.values(): put_ow(CHAN, x)
         os.remove(BACK)
-    print("Выключено: в объявления снова пишут напрямую. Канал с кнопкой можно удалить вручную"); sys.exit()
+    dr = os.path.join(BASE, "data", "ann_drafts.json")
+    if os.path.exists(dr): os.remove(dr)      # старые кнопки в личке больше ничего не откроют
+    pid = c["photo_news"].get("panel")
+    for x in req("GET", f"/guilds/{GUILD}/channels"):
+        if x["id"] == pid and x["name"].endswith("подать-объявление"): req("DELETE", f"/channels/{pid}"); print("Удалён канал", x["name"])
+    print("ГОТОВО: правило выключено, в объявления пишут как раньше, без картинки тоже можно"); sys.exit()
 if cmd != "apply": sys.exit("Не знаю такой команды")
 v = subprocess.run([os.path.join(BASE, ".venv/bin/python"), "-c", "import discord; from discord import ui; print(discord.__version__, hasattr(ui, 'FileUpload'))"], cwd=BASE, capture_output=True, text=True).stdout.split()
 if v[1:] != ["True"]: sys.exit(f"Библиотека бота старая ({' '.join(v)}), картинку в форму не прикрепить. Ничего не изменил, пришли это Claude")
