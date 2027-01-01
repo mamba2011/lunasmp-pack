@@ -41,12 +41,12 @@ def get(path, ttl=0):
 
 
 def main_token():
-    pat = re.compile(r"[\w-]{20,}\.[\w-]{5,}\.[\w-]{20,}")
+    pat = r"[\w-]{20,}\.[\w-]{5,}\.[\w-]{20,}"; txt = ""
     for fn in (".env", "config.json"):
         p = os.path.join(BOTDIR, fn)
-        if os.path.exists(p):
-            m = pat.search(open(p, encoding="utf-8").read())
-            if m: return m.group(0)
+        if os.path.exists(p): txt += open(p, encoding="utf-8").read() + "\n"
+    m = re.search(r"(?m)^\s*(?:export\s+)?(?:DISCORD_TOKEN|BOT_TOKEN|TOKEN)\s*=\s*[\"']?(" + pat + ")", txt) or re.search("(" + pat + ")", txt)
+    return m.group(1) if m else None
 
 
 def sync(force=False):

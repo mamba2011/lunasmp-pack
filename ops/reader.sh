@@ -4,6 +4,7 @@
 #   reader.sh link     показать ссылку для Claude
 #   reader.sh newlink  сменить ссылку, старая перестанет работать
 #   reader.sh off      выключить и закрыть доступ
+main() {
 set -euo pipefail
 ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=/etc/caddy/vertex-reader.caddy; MAIN=/etc/caddy/Caddyfile
 say(){ echo "$*"; }; die(){ echo "ОШИБКА: $*"; exit 1; }
@@ -63,7 +64,11 @@ systemctl daemon-reload; systemctl enable -q vertex-reader; systemctl restart ve
 curl -fsS http://127.0.0.1:8791/health >/dev/null || { journalctl -u vertex-reader -n 15 --no-pager; die "сервер чтения не запустился"; }
 say "Открываю боту закрытые каналы (кроме консоли), это может занять пару минут..."
 ( set -a; . "$ENVF"; BOT_DIR=/home/botdev/apps/lunasmp-bot; set +a; python3 $DIR/server.py sync )
-if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасный адрес https)..."; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq caddy >/dev/null || die "не поставился Caddy"; : > "$MAIN"; fi
+if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасный адрес https)..."; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq caddy >/dev/null 2>&1 </dev/null || {
+    apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg >/dev/null 2>&1 </dev/null || true
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
+    apt-get update -qq </dev/null; apt-get install -y -qq caddy >/dev/null </dev/null || die "не поставился Caddy"; }; : > "$MAIN"; fi
 touch "$MAIN"; grep -q "import $CF" "$MAIN" || echo "import $CF" >> "$MAIN"
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; fi
 IP=$(curl -4fsS https://api.ipify.org || echo 194.146.12.46); OK=""
@@ -76,3 +81,5 @@ for H in "$(hostname -s).contaboserver.net" "${IP//./-}.sslip.io" "${IP//./-}.ni
 done
 [ -n "$OK" ] || { journalctl -u caddy -n 25 --no-pager | grep -iE "error|limit" | tail -5; die "сертификат не выдали, пришли это Claude"; }
 echo "$OK" > $HOSTF; say "ГОТОВО: чтение Discord работает"; link
+}
+main "$@"
