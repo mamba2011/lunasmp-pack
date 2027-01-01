@@ -16,8 +16,10 @@ case "${1:-}" in
   newlink) sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; systemctl restart vertex-reader; link; say "Замени ссылку в подключении Claude"; exit;;
 esac
 id botdev >/dev/null 2>&1 || die "нет пользователя botdev"
-busy=$(ss -ltnpH '( sport = :80 or sport = :443 )' | grep -v caddy || true)
-[ -z "$busy" ] || { echo "$busy"; die "порты 80/443 заняты другой программой. Ничего не изменил, пришли это Claude"; }
+IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -n "$IP" ] || die "не узнал внешний адрес сервера"
+# нужен только порт 443 на внешнем адресе; порт 80 и внутренний адрес Tailscale не трогаем
+busy=$(ss -ltnpH '( sport = :443 )' | grep -v '"caddy"' | awk -v ip="$IP" '$4=="0.0.0.0:443"||$4=="*:443"||$4=="[::]:443"||$4==ip":443"' || true)
+[ -z "$busy" ] || { echo "$busy"; die "внешний порт 443 занят другой программой. Ничего не изменил, пришли это Claude"; }
 mkdir -p $DIR
 curl -fsSL -H 'Accept: application/vnd.github.raw+json' "https://api.github.com/repos/mamba2011/lunasmp-pack/contents/ops/reader_server.py?ref=main" -o $DIR/new.py || curl -fsSL "https://raw.githubusercontent.com/mamba2011/lunasmp-pack/main/ops/reader_server.py" -o $DIR/new.py
 python3 -c "import ast,sys; ast.parse(open('$DIR/new.py').read())" || die "файл скачался с ошибкой"
@@ -64,17 +66,22 @@ systemctl daemon-reload; systemctl enable -q vertex-reader; systemctl restart ve
 curl -fsS http://127.0.0.1:8791/health >/dev/null || { journalctl -u vertex-reader -n 15 --no-pager; die "сервер чтения не запустился"; }
 say "Открываю боту закрытые каналы (кроме консоли), это может занять пару минут..."
 ( set -a; . "$ENVF"; BOT_DIR=/home/botdev/apps/lunasmp-bot; set +a; python3 $DIR/server.py sync )
-if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасный адрес https)..."; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq caddy >/dev/null 2>&1 </dev/null || {
+if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасный адрес https)..."; export DEBIAN_FRONTEND=noninteractive
+  HAD=; [ -e /usr/sbin/policy-rc.d ] && HAD=1 || { printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; trap 'rm -f /usr/sbin/policy-rc.d' EXIT; }   # не запускать Caddy со стандартными настройками: он занял бы порт 80
+  apt-get update -qq </dev/null || true; apt-get install -y -qq caddy >/dev/null 2>&1 </dev/null || {
     apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg >/dev/null 2>&1 </dev/null || true
     curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
     curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
-    apt-get update -qq </dev/null; apt-get install -y -qq caddy >/dev/null </dev/null || die "не поставился Caddy"; }; : > "$MAIN"; fi
-touch "$MAIN"; grep -q "import $CF" "$MAIN" || echo "import $CF" >> "$MAIN"
-if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; fi
-IP=$(curl -4fsS https://api.ipify.org || echo 194.146.12.46); OK=""
+    apt-get update -qq </dev/null; apt-get install -y -qq caddy >/dev/null </dev/null || die "не поставился Caddy"; }
+  [ -n "$HAD" ] || rm -f /usr/sbin/policy-rc.d
+  printf '# vertex-reader\n{\n\tauto_https disable_redirects\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n' > "$MAIN"; fi
+head -1 "$MAIN" | grep -q vertex-reader || die "на сервере уже есть свой Caddy, его настройки не трогаю. Пришли это Claude"
+grep -q "import $CF" "$MAIN" || echo "import $CF" >> "$MAIN"
+if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 443/tcp >/dev/null; fi
+OK=""
 for H in "$(hostname -s).contaboserver.net" "${IP//./-}.sslip.io" "${IP//./-}.nip.io"; do
   [ "$(getent ahostsv4 "$H" | awk 'NR==1{print $1}')" = "$IP" ] || continue
-  printf '%s {\n\treverse_proxy 127.0.0.1:8791\n}\n' "$H" > "$CF"; caddy validate --config "$MAIN" --adapter caddyfile >/dev/null 2>&1 || die "Caddy не принял настройки"
+  printf '%s {\n\tbind %s\n\ttls {\n\t\tissuer acme {\n\t\t\tdisable_http_challenge\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:8791\n}\n' "$H" "$IP" > "$CF"; caddy validate --config "$MAIN" --adapter caddyfile >/dev/null 2>&1 || die "Caddy не принял настройки"
   systemctl enable -q caddy; systemctl restart caddy; say "Получаю сертификат для $H..."
   for _ in $(seq 20); do sleep 3; curl -fsS -m 5 "https://$H/health" >/dev/null 2>&1 && { OK=$H; break; }; done
   [ -n "$OK" ] && break
