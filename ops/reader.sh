@@ -1,0 +1,78 @@
+#!/bin/bash
+# Подключение Claude к Discord Vertex (только чтение). Запуск от root. Токен вводится здесь же и никуда не отправляется, кроме Discord.
+#   reader.sh          поставить или обновить
+#   reader.sh link     показать ссылку для Claude
+#   reader.sh newlink  сменить ссылку, старая перестанет работать
+#   reader.sh off      выключить и закрыть доступ
+set -euo pipefail
+ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=/etc/caddy/vertex-reader.caddy; MAIN=/etc/caddy/Caddyfile
+say(){ echo "$*"; }; die(){ echo "ОШИБКА: $*"; exit 1; }
+[ "$(id -u)" = 0 ] || die "нужен root"
+link(){ . "$ENVF"; echo; echo "ССЫЛКА ДЛЯ CLAUDE (это ключ, никому не показывай и в чат не присылай):"; echo "https://$(cat $HOSTF)/$READER_SECRET/mcp"; echo; }
+case "${1:-}" in
+  link) link; exit;;
+  off) systemctl disable --now vertex-reader 2>/dev/null || true; rm -f "$CF" "$ENVF"; sed -i '\#import /etc/caddy/vertex-reader.caddy#d' "$MAIN" 2>/dev/null || true; systemctl reload caddy 2>/dev/null || true; say "ГОТОВО: выключено, ссылка и токен удалены"; exit;;
+  newlink) sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; systemctl restart vertex-reader; link; say "Замени ссылку в подключении Claude"; exit;;
+esac
+id botdev >/dev/null 2>&1 || die "нет пользователя botdev"
+busy=$(ss -ltnpH '( sport = :80 or sport = :443 )' | grep -v caddy || true)
+[ -z "$busy" ] || { echo "$busy"; die "порты 80/443 заняты другой программой. Ничего не изменил, пришли это Claude"; }
+mkdir -p $DIR
+curl -fsSL -H 'Accept: application/vnd.github.raw+json' "https://api.github.com/repos/mamba2011/lunasmp-pack/contents/ops/reader_server.py?ref=main" -o $DIR/new.py || curl -fsSL "https://raw.githubusercontent.com/mamba2011/lunasmp-pack/main/ops/reader_server.py" -o $DIR/new.py
+python3 -c "import ast,sys; ast.parse(open('$DIR/new.py').read())" || die "файл скачался с ошибкой"
+mv $DIR/new.py $DIR/server.py
+if [ ! -f "$ENVF" ]; then
+  say "Открой Discord Developer Portal, бот Vertex Reader, вкладка Bot, Reset Token, Copy."
+  say "Вставь токен сюда (правая кнопка мыши) и нажми Enter. На экране он не появится."
+  read -rs TOK < /dev/tty; TOK=$(printf %s "$TOK" | tr -d '[:space:]"'); echo
+  TOK="$TOK" python3 - <<'PY' || exit 1
+import json, os, re, sys, urllib.request
+t = os.environ["TOK"]
+if not re.fullmatch(r"[\w-]{20,}\.[\w-]{5,}\.[\w-]{20,}", t): sys.exit("ОШИБКА: это не похоже на токен, внутри должны быть две точки. Запусти ещё раз")
+def g(p): return json.load(urllib.request.urlopen(urllib.request.Request("https://discord.com/api/v10" + p, headers={"Authorization": "Bot " + t, "User-Agent": "DiscordBot (https://vertex-smp.ru, 1.0)"}), timeout=20))
+try: me = g("/users/@me"); app = g("/applications/@me"); gs = g("/users/@me/guilds")
+except Exception as e: sys.exit(f"ОШИБКА: Discord не принял токен ({e}). Нажми Reset Token и попробуй снова")
+print("Бот:", me["username"]); f = app.get("flags", 0)
+if re.search("SMP|CMD", me["username"], re.I): sys.exit("ОШИБКА: это токен другого вашего бота, нужен новый, Vertex Reader")
+if not f & 0xC0000: sys.exit("ОШИБКА: включи Message Content Intent на странице Bot, нажми Save Changes и запусти ещё раз")
+if not f & 0xC000: sys.exit("ОШИБКА: включи Server Members Intent на странице Bot, нажми Save Changes и запусти ещё раз")
+v = next((x for x in gs if x["id"] == "1485717760544870484"), None)
+if not v: sys.exit("ОШИБКА: бот ещё не добавлен на сервер Vertex. Открой ссылку из OAuth2, URL Generator")
+if int(v["permissions"]) & 8: sys.exit("ОШИБКА: у бота право Administrator, а ему нужен только просмотр. Убери это право у его роли и запусти ещё раз")
+PY
+  umask 077; printf 'READER_TOKEN=%s\nREADER_SECRET=%s\n' "$TOK" "$(openssl rand -hex 32)" > "$ENVF"; chmod 600 "$ENVF"; umask 022; unset TOK
+fi
+cat > /etc/systemd/system/vertex-reader.service <<UNIT
+[Unit]
+Description=Vertex Reader (read-only Discord for Claude)
+After=network-online.target
+[Service]
+User=botdev
+EnvironmentFile=$ENVF
+Environment=BOT_DIR=/home/botdev/apps/lunasmp-bot
+ExecStart=/usr/bin/python3 $DIR/server.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload; systemctl enable -q vertex-reader; systemctl restart vertex-reader; sleep 2
+curl -fsS http://127.0.0.1:8791/health >/dev/null || { journalctl -u vertex-reader -n 15 --no-pager; die "сервер чтения не запустился"; }
+say "Открываю боту закрытые каналы (кроме консоли), это может занять пару минут..."
+( set -a; . "$ENVF"; BOT_DIR=/home/botdev/apps/lunasmp-bot; set +a; python3 $DIR/server.py sync )
+if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасный адрес https)..."; export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y -qq caddy >/dev/null || die "не поставился Caddy"; : > "$MAIN"; fi
+touch "$MAIN"; grep -q "import $CF" "$MAIN" || echo "import $CF" >> "$MAIN"
+if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; fi
+IP=$(curl -4fsS https://api.ipify.org || echo 194.146.12.46); OK=""
+for H in "$(hostname -s).contaboserver.net" "${IP//./-}.sslip.io" "${IP//./-}.nip.io"; do
+  [ "$(getent ahostsv4 "$H" | awk 'NR==1{print $1}')" = "$IP" ] || continue
+  printf '%s {\n\treverse_proxy 127.0.0.1:8791\n}\n' "$H" > "$CF"; caddy validate --config "$MAIN" --adapter caddyfile >/dev/null 2>&1 || die "Caddy не принял настройки"
+  systemctl enable -q caddy; systemctl restart caddy; say "Получаю сертификат для $H..."
+  for _ in $(seq 20); do sleep 3; curl -fsS -m 5 "https://$H/health" >/dev/null 2>&1 && { OK=$H; break; }; done
+  [ -n "$OK" ] && break
+done
+[ -n "$OK" ] || { journalctl -u caddy -n 25 --no-pager | grep -iE "error|limit" | tail -5; die "сертификат не выдали, пришли это Claude"; }
+echo "$OK" > $HOSTF; say "ГОТОВО: чтение Discord работает"; link
