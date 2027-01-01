@@ -7,13 +7,14 @@
 main() {
 trap 'echo "ОШИБКА на строке $LINENO: $BASH_COMMAND" | sed -E "s/[0-9a-f]{64}/КЛЮЧ/g"' ERR
 set -euo pipefail
-ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=$DIR/Caddyfile; TLS=vertex-reader-tls
+ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=$DIR/Caddyfile; TLS=vertex-reader-tls; SHARED=$DIR/shared
 say(){ echo "$*"; }; die(){ echo "ОШИБКА: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "нужен root"
 link(){ [ -s "$HOSTF" ] || die "установка ещё не закончена, ссылки нет. Запусти команду без link"; . "$ENVF"; echo; echo "ССЫЛКА ДЛЯ CLAUDE (это ключ, никому не показывай и в чат не присылай):"; echo "https://$(cat $HOSTF)/$READER_SECRET/mcp"; echo; }
 case "${1:-}" in
   link) link; exit;;
-  off) systemctl disable --now $TLS vertex-reader 2>/dev/null || true; rm -f "$CF" "$ENVF" "$HOSTF"; say "ГОТОВО: выключено, ссылка и токен удалены"; exit;;
+  off) [ ! -s "$SHARED" ] || { . "$SHARED"; sed -i "\#^import $CFG_DIR/vertex-reader.caddy\$#d" "$CFG"; rm -f "$CFG_DIR/vertex-reader.caddy" "$SHARED"; systemctl reload "$UNIT"; }
+       systemctl disable --now $TLS vertex-reader 2>/dev/null || true; rm -f "$CF" "$ENVF" "$HOSTF"; say "ГОТОВО: выключено, ссылка и токен удалены"; exit;;
   newlink) sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; systemctl restart vertex-reader; say "Ключ сменён"; link; say "Замени ссылку в подключении Claude"; exit;;
 esac
 id botdev >/dev/null 2>&1 || die "нет пользователя botdev"
@@ -21,7 +22,11 @@ IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -n "$IP"
 # нужен только порт 443 на внешнем адресе; порт 80 и внутренний адрес Tailscale не трогаем
 systemctl stop $TLS 2>/dev/null || true
 busy=$(ss -ltnpH '( sport = :443 )' | awk -v ip="$IP" '$4=="0.0.0.0:443"||$4=="*:443"||$4=="[::]:443"||$4==ip":443"' || true)
-[ -z "$busy" ] || { echo "$busy"; die "внешний порт 443 занят другой программой. Ничего не изменил, пришли это Claude"; }
+PID=""
+if [ -n "$busy" ]; then
+  PID=$(echo "$busy" | sed -n 's/.*"caddy",pid=\([0-9]*\).*/\1/p' | head -1)
+  [ -n "$PID" ] || { echo "$busy"; die "внешний порт 443 занят другой программой. Ничего не изменил, пришли это Claude"; }
+fi
 mkdir -p $DIR
 curl -fsSL -H 'Accept: application/vnd.github.raw+json' "https://api.github.com/repos/mamba2011/lunasmp-pack/contents/ops/reader_server.py?ref=main" -o $DIR/new.py || curl -fsSL "https://raw.githubusercontent.com/mamba2011/lunasmp-pack/main/ops/reader_server.py" -o $DIR/new.py
 python3 -c "import ast,sys; ast.parse(open('$DIR/new.py').read())" || die "файл скачался с ошибкой"
@@ -70,6 +75,40 @@ systemctl daemon-reload; systemctl enable -q vertex-reader; systemctl restart ve
 curl -fsS http://127.0.0.1:8791/health >/dev/null || { journalctl -u vertex-reader -n 15 --no-pager; die "сервер чтения не запустился"; }
 say "Открываю боту закрытые каналы (кроме консоли), это может занять пару минут..."
 ( set -a; . "$ENVF"; BOT_DIR=/home/botdev/apps/lunasmp-bot; set +a; python3 $DIR/server.py sync )
+shared_codes() { for h in $("$CADDY" adapt --config "$1" --adapter caddyfile 2>/dev/null | python3 -c '
+import json, sys
+def w(x):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k == "host" and isinstance(v, list): [print(h) for h in v if "*" not in h]
+            else: w(v)
+    elif isinstance(x, list): [w(v) for v in x]
+w(json.load(sys.stdin).get("apps", {}).get("http", {}))' | sort -u); do echo "$h $(curl -sk -o /dev/null -m 8 -w '%{http_code}' "https://$h/" || true)"; done; }
+if [ -n "$PID" ]; then
+  CADDY=$(readlink -f /proc/$PID/exe); UNIT=$(ps -o unit= -p "$PID" | tr -d ' ')
+  CFG=$(tr '\0' '\n' < /proc/$PID/cmdline | sed -n -e 's/^--config=//p' -e '/^--config$/{n;p}' | head -1); CFG=${CFG:-/etc/caddy/Caddyfile}; CFG_DIR=$(dirname "$CFG"); INC="$CFG_DIR/vertex-reader.caddy"
+  [ -f "$CFG" ] && [ -x "$CADDY" ] && [[ "$UNIT" == *.service && "$UNIT" != docker* && "$UNIT" != containerd* ]] || die "не понял, как запущен твой Caddy ($UNIT, $CFG). Ничего не изменил, пришли это Claude"
+  "$CADDY" validate --config "$CFG" --adapter caddyfile >/dev/null 2>&1 || die "настройки твоего Caddy не читаются как Caddyfile. Ничего не изменил, пришли это Claude"
+  say "Добавляю запись в твой Caddy ($CFG), остальное в нём не меняю..."
+  BAK="$CFG.before-reader"; cp -p "$CFG" "$BAK"; sed -i "\#^import $INC\$#d" "$BAK"; BEFORE=$(shared_codes "$BAK")
+  undo() { cp -p "$BAK" "$CFG"; rm -f "$INC"; systemctl reload "$UNIT"; }
+  OK=""
+  for H in "${IP//./-}.sslip.io" "$(hostname -s).contaboserver.net" "${IP//./-}.nip.io"; do
+    [ "$(getent ahostsv4 "$H" | awk 'NR==1{print $1}')" = "$IP" ] || continue
+    printf '%s {\n\tbind %s\n\ttls {\n\t\tissuer acme {\n\t\t\tdisable_http_challenge\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:8791\n}\n' "$H" "$IP" > "$INC"; chmod 644 "$INC"
+    cp -p "$BAK" "$CFG"; printf '\nimport %s\n' "$INC" >> "$CFG"
+    "$CADDY" validate --config "$CFG" --adapter caddyfile >/dev/null 2>&1 || { cp -p "$BAK" "$CFG"; rm -f "$INC"; continue; }
+    systemctl reload "$UNIT" || { undo; die "Caddy не перечитал настройки, вернул как было"; }
+    say "Получаю сертификат для $H..."
+    for _ in $(seq 25); do sleep 3; curl -fsS -m 5 "https://$H/health" >/dev/null 2>&1 && { OK=$H; break; }; done
+    [ -n "$OK" ] && break
+  done
+  [ -n "$OK" ] || { journalctl -u "$UNIT" -n 80 --no-pager | grep -iE "error|limit" | tail -6 | cut -c1-400 || true; undo; die "адрес не заработал, настройки твоего Caddy вернул как было. Пришли это Claude"; }
+  AFTER=$(shared_codes "$BAK")
+  [ "$BEFORE" = "$AFTER" ] || { undo; echo "было:"; echo "$BEFORE"; echo "стало:"; echo "$AFTER"; die "твои сайты стали отвечать иначе, вернул всё как было. Пришли это Claude"; }
+  say "Твои адреса в Caddy отвечают как раньше:"; echo "$AFTER" | sed 's/^/  /'
+  printf 'CFG=%q\nCFG_DIR=%q\nUNIT=%q\n' "$CFG" "$CFG_DIR" "$UNIT" > "$SHARED"
+else
 if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасный адрес https)..."; export DEBIAN_FRONTEND=noninteractive
   HAD=; [ -e /usr/sbin/policy-rc.d ] && HAD=1 || { printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d; trap 'rm -f /usr/sbin/policy-rc.d' EXIT; }   # не запускать Caddy со стандартными настройками: он занял бы порт 80
   apt-get update -qq </dev/null || true; apt-get install -y -qq caddy >/dev/null 2>&1 </dev/null || {
@@ -127,6 +166,7 @@ CFG
   [ -n "$OK" ] && break
 done
 [ -n "$OK" ] || { journalctl -u $TLS -n 60 --no-pager | grep -iE "error|limit|bind" | tail -6 | cut -c1-400 || true; die "сертификат не выдали, пришли это Claude"; }
+fi
 echo "$OK" > $HOSTF; say "ГОТОВО: чтение Discord работает"; link
 }
 main "$@"
