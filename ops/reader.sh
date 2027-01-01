@@ -7,19 +7,20 @@
 main() {
 trap 'echo "ОШИБКА на строке $LINENO: $BASH_COMMAND" | sed -E "s/[0-9a-f]{64}/КЛЮЧ/g"' ERR
 set -euo pipefail
-ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=/etc/caddy/vertex-reader.caddy; MAIN=/etc/caddy/Caddyfile
+ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=$DIR/Caddyfile; TLS=vertex-reader-tls
 say(){ echo "$*"; }; die(){ echo "ОШИБКА: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "нужен root"
 link(){ [ -s "$HOSTF" ] || die "установка ещё не закончена, ссылки нет. Запусти команду без link"; . "$ENVF"; echo; echo "ССЫЛКА ДЛЯ CLAUDE (это ключ, никому не показывай и в чат не присылай):"; echo "https://$(cat $HOSTF)/$READER_SECRET/mcp"; echo; }
 case "${1:-}" in
   link) link; exit;;
-  off) systemctl disable --now vertex-reader 2>/dev/null || true; rm -f "$CF" "$ENVF"; sed -i '\#import /etc/caddy/vertex-reader.caddy#d' "$MAIN" 2>/dev/null || true; systemctl reload caddy 2>/dev/null || true; say "ГОТОВО: выключено, ссылка и токен удалены"; exit;;
+  off) systemctl disable --now $TLS vertex-reader 2>/dev/null || true; rm -f "$CF" "$ENVF" "$HOSTF"; say "ГОТОВО: выключено, ссылка и токен удалены"; exit;;
   newlink) sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; systemctl restart vertex-reader; say "Ключ сменён"; link; say "Замени ссылку в подключении Claude"; exit;;
 esac
 id botdev >/dev/null 2>&1 || die "нет пользователя botdev"
 IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -n "$IP" ] || die "не узнал внешний адрес сервера"
 # нужен только порт 443 на внешнем адресе; порт 80 и внутренний адрес Tailscale не трогаем
-busy=$(ss -ltnpH '( sport = :443 )' | grep -v '"caddy"' | awk -v ip="$IP" '$4=="0.0.0.0:443"||$4=="*:443"||$4=="[::]:443"||$4==ip":443"' || true)
+systemctl stop $TLS 2>/dev/null || true
+busy=$(ss -ltnpH '( sport = :443 )' | awk -v ip="$IP" '$4=="0.0.0.0:443"||$4=="*:443"||$4=="[::]:443"||$4==ip":443"' || true)
 [ -z "$busy" ] || { echo "$busy"; die "внешний порт 443 занят другой программой. Ничего не изменил, пришли это Claude"; }
 mkdir -p $DIR
 curl -fsSL -H 'Accept: application/vnd.github.raw+json' "https://api.github.com/repos/mamba2011/lunasmp-pack/contents/ops/reader_server.py?ref=main" -o $DIR/new.py || curl -fsSL "https://raw.githubusercontent.com/mamba2011/lunasmp-pack/main/ops/reader_server.py" -o $DIR/new.py
@@ -76,20 +77,56 @@ if ! command -v caddy >/dev/null; then say "Ставлю Caddy (безопасн
     curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
     curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
     apt-get update -qq </dev/null; apt-get install -y -qq caddy >/dev/null </dev/null || die "не поставился Caddy"; }
-  [ -n "$HAD" ] || rm -f /usr/sbin/policy-rc.d
-  printf '# vertex-reader\n{\n\tauto_https disable_redirects\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n' > "$MAIN"; fi
-head -1 "$MAIN" | grep -q vertex-reader || die "на сервере уже есть свой Caddy, его настройки не трогаю. Пришли это Claude"
-grep -q "import $CF" "$MAIN" || echo "import $CF" >> "$MAIN"
+  [ -n "$HAD" ] || rm -f /usr/sbin/policy-rc.d; fi
+CADDY=$(command -v caddy)
+cat > /etc/systemd/system/$TLS.service <<UNIT
+[Unit]
+Description=Vertex Reader HTTPS (own Caddy, separate from system one)
+After=network-online.target vertex-reader.service
+[Service]
+User=botdev
+StateDirectory=vertex-reader
+Environment=HOME=/var/lib/vertex-reader
+ExecStart=$CADDY run --config $CF --adapter caddyfile
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 443/tcp >/dev/null; fi
 OK=""
 for H in "$(hostname -s).contaboserver.net" "${IP//./-}.sslip.io" "${IP//./-}.nip.io"; do
   [ "$(getent ahostsv4 "$H" | awk 'NR==1{print $1}')" = "$IP" ] || continue
-  printf '%s {\n\tbind %s\n\ttls {\n\t\tissuer acme {\n\t\t\tdisable_http_challenge\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:8791\n}\n' "$H" "$IP" > "$CF"; caddy validate --config "$MAIN" --adapter caddyfile >/dev/null 2>&1 || die "Caddy не принял настройки"
-  systemctl enable -q caddy; systemctl restart caddy; say "Получаю сертификат для $H..."
+  cat > "$CF" <<CFG
+{
+	admin off
+	auto_https disable_redirects
+	storage file_system /var/lib/vertex-reader/caddy
+	servers {
+		protocols h1 h2
+	}
+}
+$H {
+	bind $IP
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	reverse_proxy 127.0.0.1:8791
+}
+CFG
+  OUT=$("$CADDY" validate --config "$CF" --adapter caddyfile 2>&1) || { echo "$OUT" | tail -3; die "Caddy не принял настройки"; }
+  systemctl enable -q $TLS; systemctl restart $TLS; say "Получаю сертификат для $H..."
   for _ in $(seq 20); do sleep 3; curl -fsS -m 5 "https://$H/health" >/dev/null 2>&1 && { OK=$H; break; }; done
   [ -n "$OK" ] && break
 done
-[ -n "$OK" ] || { journalctl -u caddy -n 60 --no-pager | grep -iE "error|limit|bind" | tail -6 | cut -c1-400 || true; die "сертификат не выдали, пришли это Claude"; }
+[ -n "$OK" ] || { journalctl -u $TLS -n 60 --no-pager | grep -iE "error|limit|bind" | tail -6 | cut -c1-400 || true; die "сертификат не выдали, пришли это Claude"; }
 echo "$OK" > $HOSTF; say "ГОТОВО: чтение Discord работает"; link
 }
 main "$@"

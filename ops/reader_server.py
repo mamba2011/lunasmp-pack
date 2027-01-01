@@ -235,5 +235,12 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if os.sys.argv[1:] == ["sync"]: print("Открыто закрытых каналов:", sync(True)); os.sys.exit()
+    if os.sys.argv[1:] == ["sync"]:
+        if not main_token(): os.sys.exit("Не нашёл токен VertexSMP, закрытые каналы открыть нечем")
+        n = sync(True); see = 0
+        for c in channels():
+            if c["type"] in (0, 5):
+                try: get(f"/channels/{c['id']}/messages?limit=1"); see += 1
+                except Err: print("  не вижу:", c["name"])
+        print(f"Открыл сейчас: {n}. Бот читает текстовых каналов: {see}"); os.sys.exit()
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
