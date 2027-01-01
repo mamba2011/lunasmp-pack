@@ -5,15 +5,16 @@
 #   reader.sh newlink  сменить ссылку, старая перестанет работать
 #   reader.sh off      выключить и закрыть доступ
 main() {
+trap 'echo "ОШИБКА на строке $LINENO: $BASH_COMMAND" | sed -E "s/[0-9a-f]{64}/КЛЮЧ/g"' ERR
 set -euo pipefail
 ENVF=/etc/vertex-reader.env; DIR=/opt/vertex-reader; HOSTF=$DIR/host; CF=/etc/caddy/vertex-reader.caddy; MAIN=/etc/caddy/Caddyfile
 say(){ echo "$*"; }; die(){ echo "ОШИБКА: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "нужен root"
-link(){ . "$ENVF"; echo; echo "ССЫЛКА ДЛЯ CLAUDE (это ключ, никому не показывай и в чат не присылай):"; echo "https://$(cat $HOSTF)/$READER_SECRET/mcp"; echo; }
+link(){ [ -s "$HOSTF" ] || die "установка ещё не закончена, ссылки нет. Запусти команду без link"; . "$ENVF"; echo; echo "ССЫЛКА ДЛЯ CLAUDE (это ключ, никому не показывай и в чат не присылай):"; echo "https://$(cat $HOSTF)/$READER_SECRET/mcp"; echo; }
 case "${1:-}" in
   link) link; exit;;
   off) systemctl disable --now vertex-reader 2>/dev/null || true; rm -f "$CF" "$ENVF"; sed -i '\#import /etc/caddy/vertex-reader.caddy#d' "$MAIN" 2>/dev/null || true; systemctl reload caddy 2>/dev/null || true; say "ГОТОВО: выключено, ссылка и токен удалены"; exit;;
-  newlink) sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; systemctl restart vertex-reader; link; say "Замени ссылку в подключении Claude"; exit;;
+  newlink) sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; systemctl restart vertex-reader; say "Ключ сменён"; link; say "Замени ссылку в подключении Claude"; exit;;
 esac
 id botdev >/dev/null 2>&1 || die "нет пользователя botdev"
 IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'); [ -n "$IP" ] || die "не узнал внешний адрес сервера"
@@ -45,6 +46,8 @@ if int(v["permissions"]) & 8: sys.exit("ОШИБКА: у бота право Adm
 PY
   umask 077; printf 'READER_TOKEN=%s\nREADER_SECRET=%s\n' "$TOK" "$(openssl rand -hex 32)" > "$ENVF"; chmod 600 "$ENVF"; umask 022; unset TOK
 fi
+# установка ещё ни разу не закончилась: выпускаем свежий ключ, старый мог попасть в переписку
+[ -s "$HOSTF" ] || { sed -i "s/^READER_SECRET=.*/READER_SECRET=$(openssl rand -hex 32)/" "$ENVF"; say "Токен уже сохранён, ключ обновлён"; }
 cat > /etc/systemd/system/vertex-reader.service <<UNIT
 [Unit]
 Description=Vertex Reader (read-only Discord for Claude)
@@ -86,7 +89,7 @@ for H in "$(hostname -s).contaboserver.net" "${IP//./-}.sslip.io" "${IP//./-}.ni
   for _ in $(seq 20); do sleep 3; curl -fsS -m 5 "https://$H/health" >/dev/null 2>&1 && { OK=$H; break; }; done
   [ -n "$OK" ] && break
 done
-[ -n "$OK" ] || { journalctl -u caddy -n 25 --no-pager | grep -iE "error|limit" | tail -5; die "сертификат не выдали, пришли это Claude"; }
+[ -n "$OK" ] || { journalctl -u caddy -n 60 --no-pager | grep -iE "error|limit|bind" | tail -6 | cut -c1-400 || true; die "сертификат не выдали, пришли это Claude"; }
 echo "$OK" > $HOSTF; say "ГОТОВО: чтение Discord работает"; link
 }
 main "$@"
